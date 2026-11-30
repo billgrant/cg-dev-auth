@@ -39,7 +39,33 @@ Status as of 2026-11-30.
    notifications appear (or the log says why not), the prompt warning works
    in a new terminal, and a wake without network logs `offline:` with no
    warning. Recipes are in TESTING.md ("Login expiry warnings").
-3. **More ecosystems: Go, .NET and Java.** Only after 2 is confirmed
+3. **Opt-in alert window with a "Log in now" button.** The goal is to know
+   *before* the login expires, at a convenient moment (say, before a demo),
+   not to find out from a 401. Logging in early resets the clock: a new
+   sign-in gives a fresh ~20 hours.
+   - Opt-in (`alerts: true` in the config, or `install --alerts`), because
+     it interrupts whatever you're doing.
+   - Shown by the background job with `osascript` `display alert`, which
+     needs no notification permission. It closes itself after a few minutes
+     so it doesn't hold up the next run.
+   - **Before expiry** (at `warn_before`): "Chainguard login expires at
+     15:04", with buttons **Log in now** and **Later**. "Later" waits until a
+     second reminder closer to expiry (e.g. 30 minutes before).
+   - **After expiry:** "Chainguard login expired", with **Log in now**.
+   - **Log in now** runs `chainctl auth login` from the background job: the
+     browser opens, you sign in, and the job refreshes everything. To check:
+     that the browser sign-in works when started from a LaunchAgent, and
+     what happens if you close the browser without signing in.
+   - Throttled like notifications, so an ignored alert doesn't come back
+     every 5 minutes.
+
+   Related: `display notification` banners from the background job are
+   dropped by macOS. `osascript` reports success, but nothing appears
+   (seen 2026-11-30); from Terminal they appear. The likely cause is that
+   they're attributed to Script Editor, which has no notification
+   permission. Try allowing Script Editor in System Settings →
+   Notifications; if that's the fix, document it in the README.
+4. **More ecosystems: Go, .NET and Java.** Only after 2 is confirmed
    (or there's a better plan for keeping logins alive), because these tools
    mostly read static config files, like npm. Each would follow the same
    pattern: a managed config edit, plus the background refresh where a
@@ -52,7 +78,7 @@ Status as of 2026-11-30.
    - **Java:** Maven `~/.m2/settings.xml` (mirror + server credentials) and
      Gradle (`~/.gradle/gradle.properties` or an init script). Both store the
      credential in a file, so they'd need the background refresh.
-4. **APK packages.** Support Chainguard OS / Wolfi packages from
+5. **APK packages.** Support Chainguard OS / Wolfi packages from
    `apk.cgr.dev`, mainly for building images on the laptop (apko, melange,
    or Dockerfiles that run `apk add`). To research: how those tools
    authenticate to `apk.cgr.dev`, and what chainctl already provides.
