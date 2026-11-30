@@ -26,7 +26,7 @@ Status as of 2026-11-30.
 
 1. **Chainguard checks.** Add a `.chainguard/ci` config so `run-ci` and the
    Chainguard checks run alongside GitHub Actions.
-2. **Test the login-expiry release on macOS** (built, not yet released). It
+2. **Test the login-expiry release on macOS** (released as v0.2.0). It
    adds:
    - "offline" vs "login expired", classified from chainctl's real messages,
      with quiet retries for about a minute on wake;
