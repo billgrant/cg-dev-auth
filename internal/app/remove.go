@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -216,6 +217,12 @@ func Uninstall(ctx context.Context, e *Env) error {
 			continue
 		}
 		e.printf("✓ %s configuration removed\n", eco.Name())
+	}
+	if err := RemoveShellHook(e); err != nil {
+		errs = append(errs, err)
+	}
+	for _, f := range []string{e.PromptPath(), filepath.Join(e.ConfigDir, "last-notify-expired"), filepath.Join(e.ConfigDir, "last-notify-expiring")} {
+		_ = os.Remove(f)
 	}
 	if err := UninstallAgent(ctx, e); err != nil {
 		errs = append(errs, err)

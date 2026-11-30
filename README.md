@@ -75,10 +75,15 @@ Or with Go 1.24+: `go install github.com/billgrant/cg-dev-auth/cmd/cg-dev-auth@l
 ## Quick start
 
 ```sh
-cg-dev-auth init --org YOUR_ORG   # writes ~/.config/cg-dev-auth/config.yaml
-cg-dev-auth install               # configures every tool, starts the background refresh
-cg-dev-auth status                # checks config, token lifetimes and live registry access
+cg-dev-auth init --org YOUR_ORG          # writes ~/.config/cg-dev-auth/config.yaml
+cg-dev-auth install --shell-hook         # configures every tool, starts the background refresh,
+                                         # and shows login warnings above your prompt
+cg-dev-auth status                       # checks config, token lifetimes and live registry access
 ```
+
+`--shell-hook` is optional. It adds one line to `~/.zshrc` (or
+`~/.bash_profile` on macOS and `~/.bashrc` on Linux for bash), and
+`uninstall` removes it.
 
 To manage only some tools: `cg-dev-auth init --org YOUR_ORG --ecosystems npm,python`
 (the options are `npm`, which covers Yarn too, `python`, which covers pip and uv, and `docker`).
@@ -87,12 +92,14 @@ A healthy `status` looks like this:
 
 ```text
 chainctl
-  ✓ session      logged in (renews without a browser)
+  ✓ login        logged in; login expires at Tue 09:57 (in 16h14m)
+  · estimate: last sign-in + login_lifetime (20h); tokens renew without a browser until then
+  ✓ prompt       login warnings shown above the prompt (/Users/you/.zshrc)
 npm
   ✓ .npmrc       registry https://libraries.cgr.dev/javascript/
-  ✓ token valid for 39m0s
+  ✓ token valid for 39m
   ✓ .yarnrc.yml  registry https://libraries.cgr.dev/javascript
-  ✓ token valid for 39m0s
+  ✓ token valid for 39m
   ✓ registry     GET https://libraries.cgr.dev/javascript/lodash → 200
 python
   ✓ keyring      Chainguard backend installed
@@ -103,7 +110,7 @@ docker
   ✓ config.json  credential helper for cgr.dev, skills.cgr.dev, uploads.cgr.dev
   ✓ helper       returns a credential for cgr.dev
 background
-  ✓ launchd      refreshing every 5m0s
+  ✓ launchd      refreshing every 5m
 ```
 
 Then try a tool for real: [TESTING.md](TESTING.md) has a recipe for each
@@ -120,41 +127,59 @@ paths (`cgr.dev/ORG/...`) and named repositories use the org name.
 | Command | |
 |---|---|
 | `init --org ORG [--ecosystems npm,python,docker] [--python-index python-remediated] [--repo NAME] [--force]` | Write the config |
-| `install [--no-agent]` | Configure every enabled tool; on macOS also install the background refresh. Safe to re-run |
-| `status` (`doctor`) `[--offline]` | Show what is configured and whether it works |
+| `install [--no-agent] [--shell-hook[=zsh\|bash]]` | Configure every enabled tool; on macOS also install the background refresh. `--shell-hook` adds login warnings above your prompt. Safe to re-run |
+| `status` (`doctor`) `[--offline]` | Show what is configured, when the login expires, and whether it all works |
 | `refresh` | Write a fresh token into the npm/yarn config now (never opens a browser) |
 | `off [npm\|yarn\|python\|pip\|uv\|docker]...` | Switch tools back to your previous registries, e.g. to compare upstream and Chainguard (all tools when none are named) |
 | `on [...]` | Switch them back to Chainguard |
 | `login` | `chainctl auth login` (opens a browser), then refresh |
+| `shell-init zsh\|bash` | Print the prompt hook, for adding to your shell's startup file yourself: `eval "$(cg-dev-auth shell-init zsh)"` |
 | `uninstall` | Undo everything. Backups and `~/.config/cg-dev-auth/config.yaml` are kept |
 
 ## When your chainctl login expires
 
 chainctl mints the short-lived tokens (about an hour each) from the refresh
-token that `chainctl auth login` saved, with no browser involved. Day to day
-you do nothing. When that refresh token itself expires:
+token that `chainctl auth login` saved, with no browser involved. That
+refresh token, your *login*, lasts about **20 hours** by default (an org
+can change this). In practice that means one `cg-dev-auth login` per
+working day.
 
-- The background refresh fails, and you get a macOS notification:
-  *"Chainguard session expired: run `cg-dev-auth login`"* (at most once
-  every 2 hours).
-- npm and yarn keep working until their last token expires (up to about an
-  hour), then fail with E401.
-- pip, uv and Docker fail on their next request.
+cg-dev-auth tells you before it becomes a problem:
 
-Run `cg-dev-auth login`, sign in in the browser, and everything works
-again. Nothing needs reinstalling.
+- **`status`** shows when the login expires. It's an estimate: the time of
+  your last sign-in (the token's `auth_time`) plus `login_lifetime` from the
+  config, 20h by default. If your org uses a different lifetime, set
+  `login_lifetime` to match.
+- **From 2 hours before** (`warn_before`), the background refresh sends a
+  macOS notification, and with `--shell-hook` your terminal shows
+  `⚠ Chainguard login expires at 15:04: run cg-dev-auth login` above the
+  prompt. Run it before a demo and you're covered for another 20 hours.
+- **Once it has expired,** you get *"Chainguard login expired: run
+  cg-dev-auth login"*, as a notification and above the prompt. npm and yarn
+  keep working until their last token runs out (up to about an hour);
+  pip, uv and Docker fail on their next request.
+- **Being offline isn't an expired login.** When Chainguard can't be reached
+  (no Wi-Fi yet after waking the Mac, say), the background refresh retries
+  for about a minute, logs one `offline:` line, and tries again on its next
+  run. No warnings.
+
+Each warning is shown once per terminal (and again if it changes), and
+notifications are sent at most every 2 hours. `cg-dev-auth login` clears
+them all.
 
 ## Troubleshooting
 
 | Symptom | Fix |
 |---|---|
-| npm/yarn `E401` | `cg-dev-auth login` (the chainctl login expired), then `cg-dev-auth status` |
+| npm/yarn `E401`, or pip `401 Error, Credentials not correct` | The chainctl login expired: `cg-dev-auth login`, then `cg-dev-auth status` |
 | Yarn 1.x: `Couldn't find package "..." on the "npm" registry` | `~/.npmrc` is missing `always-auth`. Run `cg-dev-auth install` again (it detects Yarn 1.x); the background refresh also adds it within 5 minutes |
 | Yarn 2+: `The nearest package directory ... doesn't seem to be part of the project declared in ...` | A `package.json` in a parent directory. Run `touch yarn.lock` in your project, or remove the stray file |
 | `status`: `keyring ... not found on PATH` | `uv tool update-shell` (or `pipx ensurepath`), then open a new terminal |
 | `docker pull cgr.dev/...`: `unauthorized` | Check `cg-dev-auth status` (the `helper` line), and that your org can pull that image: `chainctl images repos list --parent YOUR_ORG` |
 | `brew install` won't overwrite `/opt/homebrew/bin/cg-dev-auth` | It's a copy you built by hand: delete it, run `brew install` again, then `cg-dev-auth install` |
-| A "session expired" notification while offline | Expected for now: cg-dev-auth can't yet tell "offline" from "login expired". It clears once you're back online |
+| Warnings never appear as notifications | The log says why: `grep notification ~/Library/Logs/cg-dev-auth.log` shows `notification sent`, `skipped` or `failed: ...`. If they're sent but not shown, check System Settings → Notifications (look for Script Editor) and Focus modes. `--shell-hook` doesn't depend on notifications |
+| The prompt warning doesn't show | Open a new terminal (the hook loads at startup) and check `cg-dev-auth status` for the `prompt` line. The message comes from `~/.config/cg-dev-auth/prompt-message`, which the background refresh updates every 5 minutes |
+| `offline: could not reach Chainguard` in the log | Harmless: the Mac had no network (often right after waking). It retries on the next run |
 | `init`: `config.yaml already exists` | `cg-dev-auth init --org YOUR_ORG --force` |
 
 The background refresh logs every run to `~/Library/Logs/cg-dev-auth.log`.
@@ -184,7 +209,10 @@ comments and other keys stay.
 **Background refresh (macOS).** The LaunchAgent `dev.cg-dev-auth.refresh`
 runs `cg-dev-auth agent` at login and every `refresh_interval` (5m by
 default). It writes only when chainctl hands out a new token, and launchd
-catches up after the Mac wakes from sleep.
+catches up after the Mac wakes from sleep. If Chainguard is unreachable it
+retries for about a minute before giving up until the next run. Each run
+also writes the one-line warning (or nothing) to
+`~/.config/cg-dev-auth/prompt-message`, which the shell hook prints.
 
 **pip / uv.** `install` installs `keyring` with Chainguard's backend as a uv
 (or pipx) tool, pulling the packages from Chainguard Libraries itself, then
@@ -237,7 +265,8 @@ first edit. `state.json` records any value that was replaced, so `off` and
 
 ## Linux
 
-Everything except the background refresh works on Linux. npm and yarn store
+Everything except the background refresh and notifications works on Linux,
+including `--shell-hook` (zsh and bash). npm and yarn store
 a token that lasts about an hour, so schedule a refresh yourself, e.g.
 with cron:
 
@@ -247,7 +276,7 @@ with cron:
 
 ## Roadmap
 
-See [ROADMAP.md](ROADMAP.md): next up are better login-expiry handling, then
+See [ROADMAP.md](ROADMAP.md): next up are Chainguard checks, then
 Go, .NET and Java, and APK packages.
 
 ## Development

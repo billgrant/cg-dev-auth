@@ -43,6 +43,10 @@ func (r ExecRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
 		if errors.Is(err, exec.ErrNotFound) {
 			return nil, fmt.Errorf("chainctl not found on PATH: install it from https://edu.chainguard.dev/chainguard/chainctl-usage/how-to-install-chainctl/")
 		}
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			// Killed by our own timeout: report that, so it counts as unreachable.
+			return nil, fmt.Errorf("chainctl %s: %w", strings.Join(args, " "), ctxErr)
+		}
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {
 			msg = err.Error()
@@ -69,15 +73,77 @@ func (c Client) run(ctx context.Context, args ...string) ([]byte, error) {
 	return c.Runner.Run(ctx, args...)
 }
 
-// ErrNotLoggedIn means chainctl has no session it can renew without a login.
-var ErrNotLoggedIn = errors.New("chainctl session expired or missing: run `cg-dev-auth login` (or `chainctl auth login`)")
+// The ways a chainctl token request can fail. Callers test with errors.Is.
+var (
+	// ErrNotLoggedIn: chainctl has no session it can renew without an
+	// interactive login (the refresh token expired or is missing).
+	ErrNotLoggedIn = errors.New("chainctl login expired or missing: run `cg-dev-auth login` (or `chainctl auth login`)")
+	// ErrUnreachable: the session is fine but Chainguard could not be reached
+	// (offline, Wi-Fi still connecting after wake, DNS, timeouts). Retry later.
+	ErrUnreachable = errors.New("could not reach Chainguard (offline?); the chainctl login itself is fine")
+)
+
+// Patterns seen in chainctl's error output. Unreachable patterns are checked
+// first: chainctl says "the token is still valid" when only the network
+// call failed.
+var (
+	unreachablePatterns = []string{
+		"the token is still valid",
+		"context deadline exceeded",
+		"i/o timeout",
+		"tls handshake timeout",
+		"connection refused",
+		"connection reset",
+		"no such host",
+		"network is unreachable",
+		"no route to host",
+		"temporary failure in name resolution",
+	}
+	notLoggedInPatterns = []string{
+		"no session for",
+		"no terminal to sign in",
+		"no credentials available non-interactively",
+		"unable to authenticate non-interactively",
+		"not logged in",
+		"refresh token expired",
+		"invalid_grant",
+	}
+)
+
+// Classify wraps a chainctl failure in ErrUnreachable or ErrNotLoggedIn when
+// its message matches a known pattern, keeping chainctl's own message.
+// Unrecognized failures are returned unchanged.
+func Classify(err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, ErrUnreachable) || errors.Is(err, ErrNotLoggedIn) {
+		return err
+	}
+	msg := strings.ToLower(err.Error())
+	if errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("%w\n  (%v)", ErrUnreachable, err)
+	}
+	for _, p := range unreachablePatterns {
+		if strings.Contains(msg, p) {
+			return fmt.Errorf("%w\n  (%v)", ErrUnreachable, err)
+		}
+	}
+	for _, p := range notLoggedInPatterns {
+		if strings.Contains(msg, p) {
+			return fmt.Errorf("%w\n  (%v)", ErrNotLoggedIn, err)
+		}
+	}
+	return err
+}
 
 // LibrariesToken returns a short-lived token for libraries.cgr.dev. chainctl
 // renews it from the cached refresh token when needed, without a browser.
+// Failures are classified (see Classify).
 func (c Client) LibrariesToken(ctx context.Context) (string, error) {
 	out, err := c.run(ctx, "auth", "token", "--audience="+LibrariesAudience)
 	if err != nil {
-		return "", fmt.Errorf("%w\n  (%v)", ErrNotLoggedIn, err)
+		return "", Classify(err)
 	}
 	tok := strings.TrimSpace(string(out))
 	if tok == "" || strings.ContainsAny(tok, " \t\r\n") {
@@ -89,27 +155,46 @@ func (c Client) LibrariesToken(ctx context.Context) (string, error) {
 // Status reports whether chainctl has a valid session it can renew.
 func (c Client) Status(ctx context.Context) error {
 	if _, err := c.run(ctx, "auth", "status"); err != nil {
-		return fmt.Errorf("%w\n  (%v)", ErrNotLoggedIn, err)
+		return Classify(err)
 	}
 	return nil
 }
 
-// TokenExpiry reads the exp claim of a token without verifying it. It looks
-// at every dot-separated segment for a base64url JSON object with exp, which
-// covers standard three-part JWTs and other dotted formats. It returns the
-// zero time when no segment carries exp.
-func TokenExpiry(tok string) time.Time {
+// Claims are the token claims cg-dev-auth uses.
+type Claims struct {
+	// Expiry of this short-lived token.
+	Expiry time.Time
+	// AuthTime is when the user last signed in interactively. It stays the
+	// same across refreshes, so AuthTime plus the refresh-token lifetime is
+	// when the chainctl login expires.
+	AuthTime time.Time
+}
+
+// ParseClaims reads claims from a token without verifying it. It looks at
+// every dot-separated segment for a base64url JSON object with exp, which
+// covers standard three-part JWTs and other dotted formats. Missing claims
+// are zero.
+func ParseClaims(tok string) Claims {
 	for _, seg := range strings.Split(tok, ".") {
 		payload, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(seg, "="))
 		if err != nil {
 			continue
 		}
-		var claims struct {
-			Exp float64 `json:"exp"`
+		var raw struct {
+			Exp      float64 `json:"exp"`
+			AuthTime float64 `json:"auth_time"`
 		}
-		if json.Unmarshal(payload, &claims) == nil && claims.Exp != 0 {
-			return time.Unix(int64(claims.Exp), 0)
+		if json.Unmarshal(payload, &raw) != nil || raw.Exp == 0 {
+			continue
 		}
+		c := Claims{Expiry: time.Unix(int64(raw.Exp), 0)}
+		if raw.AuthTime != 0 {
+			c.AuthTime = time.Unix(int64(raw.AuthTime), 0)
+		}
+		return c
 	}
-	return time.Time{}
+	return Claims{}
 }
+
+// TokenExpiry returns the token's exp claim, or the zero time.
+func TokenExpiry(tok string) time.Time { return ParseClaims(tok).Expiry }

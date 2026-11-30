@@ -39,6 +39,9 @@ type Env struct {
 	// OS is the operating system (runtime.GOOS values); empty means the real
 	// one. Tests pin it so results do not depend on the CI runner.
 	OS string
+	// Sleep waits between retries; nil means a real timer. Tests substitute
+	// a no-op.
+	Sleep func(ctx context.Context, d time.Duration) error
 	// LookPath finds a binary on PATH; nil means exec.LookPath.
 	LookPath func(name string) (string, error)
 }
@@ -220,6 +223,9 @@ func (e *Env) needsToken(ecos []Ecosystem) bool {
 type InstallOptions struct {
 	// NoAgent skips the background refresh agent.
 	NoAgent bool
+	// ShellHook adds the prompt warning hook to this shell's startup file:
+	// "zsh", "bash", "auto" (from $SHELL), or "" for none.
+	ShellHook string
 }
 
 // Install configures every enabled ecosystem and, when one of them stores a
@@ -245,6 +251,24 @@ func Install(ctx context.Context, e *Env, opts InstallOptions) error {
 	if err := e.Store.Save(); err != nil {
 		errs = append(errs, err)
 	}
+	if opts.ShellHook != "" {
+		shell := opts.ShellHook
+		if shell == "auto" {
+			s, err := DetectShell()
+			if err != nil {
+				errs = append(errs, err)
+			}
+			shell = s
+		}
+		if shell != "" {
+			if err := InstallShellHook(e, shell); err != nil {
+				errs = append(errs, err)
+			}
+			if err := e.Store.Save(); err != nil {
+				errs = append(errs, err)
+			}
+		}
+	}
 	if e.needsToken(ecos) && !opts.NoAgent {
 		if err := InstallAgent(ctx, e); err != nil {
 			errs = append(errs, err)
@@ -254,23 +278,27 @@ func Install(ctx context.Context, e *Env, opts InstallOptions) error {
 }
 
 // Refresh writes a fresh token into every managed configuration that stores
-// one. It never creates configuration and never opens a browser.
+// one, and records the login state for `status` and the shell hook. It never
+// creates configuration and never opens a browser.
 func Refresh(ctx context.Context, e *Env) error {
-	var ecos []Ecosystem
-	for _, eco := range enabled(e) {
-		if eco.UsesToken() {
-			ecos = append(ecos, eco)
-		}
-	}
-	if len(ecos) == 0 {
-		return nil
-	}
 	token, err := e.Chainctl.LibrariesToken(ctx)
+	login := e.assessLogin(token, err)
+	if werr := e.writePrompt(login.PromptMessage(e)); werr != nil {
+		e.printf("! could not update %s: %v\n", e.PromptPath(), werr)
+	}
 	if err != nil {
 		return err
 	}
+	return refreshWith(ctx, e, token)
+}
+
+// refreshWith writes token into every managed configuration that stores one.
+func refreshWith(ctx context.Context, e *Env, token string) error {
 	var errs []error
-	for _, eco := range ecos {
+	for _, eco := range enabled(e) {
+		if !eco.UsesToken() {
+			continue
+		}
 		managed, err := eco.Apply(ctx, e, token, false)
 		if err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", eco.Name(), err))
@@ -300,12 +328,15 @@ func Status(ctx context.Context, e *Env, online bool) error {
 	checks := map[string][]Check{}
 	var order []string
 
-	cc := []Check{}
-	if err := e.Chainctl.Status(ctx); err != nil {
-		cc = append(cc, Check{Fail, "session", err.Error()})
-	} else {
-		cc = append(cc, Check{OK, "session", "logged in (renews without a browser)"})
+	token, terr := e.Chainctl.LibrariesToken(ctx)
+	login := e.assessLogin(token, terr)
+	_ = e.writePrompt(login.PromptMessage(e))
+	level := map[LoginKind]Level{LoginOK: OK, LoginExpiring: Warn, LoginExpired: Fail, LoginUnreachable: Warn, LoginError: Fail}[login.Kind]
+	cc := []Check{{level, "login", login.Describe(e)}}
+	if login.Kind == LoginOK && !login.ExpiresAt.IsZero() {
+		cc = append(cc, Check{Info, "", fmt.Sprintf("estimate: last sign-in + login_lifetime (%s); tokens renew without a browser until then", human(e.Config.LoginLifetime.D()))})
 	}
+	cc = append(cc, shellHookCheck(e))
 	order = append(order, "chainctl")
 	checks["chainctl"] = cc
 
@@ -355,12 +386,12 @@ func tokenCheck(e *Env, name, token string) Check {
 	}
 	left := exp.Sub(e.Now())
 	if left <= 0 {
-		return Check{Fail, name, fmt.Sprintf("token expired %s ago (run: cg-dev-auth refresh)", (-left).Round(time.Minute))}
+		return Check{Fail, name, fmt.Sprintf("token expired %s ago (run: cg-dev-auth refresh)", human(-left))}
 	}
 	if left < 5*time.Minute {
-		return Check{Warn, name, fmt.Sprintf("token expires in %s", left.Round(time.Second))}
+		return Check{Warn, name, fmt.Sprintf("token expires in %s", human(left))}
 	}
-	return Check{OK, name, fmt.Sprintf("token valid for %s", left.Round(time.Minute))}
+	return Check{OK, name, fmt.Sprintf("token valid for %s", human(left))}
 }
 
 // probe sends a GET with the given Authorization header value.

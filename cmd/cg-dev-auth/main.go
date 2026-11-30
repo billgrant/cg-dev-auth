@@ -24,7 +24,9 @@ func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
 	if err := newRoot().ExecuteContext(ctx); err != nil {
-		fmt.Fprintln(os.Stderr, "error:", err)
+		if !errors.Is(err, app.ErrReported) {
+			fmt.Fprintln(os.Stderr, "error:", err)
+		}
 		os.Exit(1)
 	}
 }
@@ -46,7 +48,7 @@ Get started:
 		SilenceErrors: true,
 	}
 	root.AddCommand(newInit(), newInstall(), newRefresh(), newStatus(), newLogin(),
-		newOn(), newOff(), newUninstall(), newAgent())
+		newOn(), newOff(), newUninstall(), newAgent(), newShellInit())
 	return root
 }
 
@@ -134,6 +136,8 @@ the background. Every edited file is backed up first; run again at any time.`,
 		},
 	}
 	cmd.Flags().BoolVar(&opts.NoAgent, "no-agent", false, "do not install the background refresh agent")
+	cmd.Flags().StringVar(&opts.ShellHook, "shell-hook", "", "show login warnings above your prompt: adds one line to ~/.zshrc or ~/.bash_profile/~/.bashrc (zsh, bash, or no value to detect from $SHELL)")
+	cmd.Flags().Lookup("shell-hook").NoOptDefVal = "auto"
 	return cmd
 }
 
@@ -252,6 +256,37 @@ func newLogin() *cobra.Command {
 				return err
 			}
 			return app.Refresh(cmd.Context(), e)
+		},
+	}
+}
+
+func newShellInit() *cobra.Command {
+	return &cobra.Command{
+		Use:   "shell-init zsh|bash",
+		Short: "Print the shell hook that shows Chainguard login warnings above the prompt",
+		Long: `Print the shell hook that shows Chainguard login warnings above the prompt.
+
+Add it to your shell's startup file (or let "cg-dev-auth install --shell-hook"
+do that):
+
+  zsh:   eval "$(cg-dev-auth shell-init zsh)"     in ~/.zshrc
+  bash:  eval "$(cg-dev-auth shell-init bash)"    in ~/.bash_profile (macOS) or ~/.bashrc
+
+The hook only prints a message file that the background refresh keeps up
+to date, so it adds no network calls to your prompt.`,
+		Args:      cobra.ExactArgs(1),
+		ValidArgs: app.Shells,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			e, err := env(cmd, false)
+			if err != nil {
+				return err
+			}
+			s, err := app.ShellInit(e, args[0])
+			if err != nil {
+				return err
+			}
+			fmt.Fprint(cmd.OutOrStdout(), s)
+			return nil
 		},
 	}
 }

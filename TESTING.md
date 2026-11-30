@@ -157,7 +157,68 @@ The real test: leave the machine for over an hour (including sleep), then:
 cd /tmp/cg-npm && rm -rf node_modules && npm install    # should work without a refresh
 ```
 
-To see what happens when the chainctl session itself expires, run
-`chainctl auth logout`. Within 5 minutes you should get a macOS notification
-asking you to run `cg-dev-auth login`, and npm will fail with E401 until you
-do.
+## Login expiry warnings
+
+The chainctl login lasts about 20 hours. `status` shows when it ends:
+
+```sh
+cg-dev-auth status | sed -n '/^chainctl/,/^npm/p'
+#   ✓ login        logged in; login expires at Tue 09:57 (in 16h14m)
+```
+
+Check the estimate: it should be about 20 hours after your last
+`chainctl auth login`. If your org uses a different lifetime, set
+`login_lifetime` in `~/.config/cg-dev-auth/config.yaml`.
+
+### The prompt warning
+
+With `cg-dev-auth install --shell-hook`, open a new terminal, then fake a
+warning:
+
+```sh
+printf '⚠ test warning' > ~/.config/cg-dev-auth/prompt-message
+# press Enter: the yellow line appears once, not before every prompt
+cg-dev-auth refresh     # rewrites the file from the real state; normally empty
+```
+
+To see a real "expires soon" warning without waiting 18 hours, temporarily
+widen the warning window:
+
+```sh
+# in ~/.config/cg-dev-auth/config.yaml
+warn_before: 24h
+```
+
+Within 5 minutes (or straight away after `cg-dev-auth refresh`), new
+terminals show `⚠ Chainguard login expires at …`, and the background
+refresh sends the matching notification (`grep notification
+~/Library/Logs/cg-dev-auth.log` shows whether it was sent). Put
+`warn_before` back to `2h` afterwards.
+
+### A real expiry
+
+`chainctl auth logout` ends the login straight away:
+
+```sh
+chainctl auth logout
+cg-dev-auth refresh                 # fails: login expired
+cg-dev-auth status | head -6        # ✗ login  login expired
+# new terminal: ⚠ Chainguard login expired: run cg-dev-auth login
+cg-dev-auth login                   # browser sign-in; the warning clears
+```
+
+`chainctl auth logout` may word its error differently from a login that
+expired on its own. If `status` shows `token request failed` instead of
+`login expired`, send the message so it can be added to the patterns.
+
+### Offline is not "expired"
+
+Turn Wi-Fi off, then run the agent by hand:
+
+```sh
+cg-dev-auth agent       # takes about a minute: it retries, then prints
+# … offline: could not reach Chainguard after 4 attempts; will retry next run
+```
+
+There should be no notification and no prompt warning. Turn Wi-Fi back on,
+and the next run (or `cg-dev-auth refresh`) succeeds.

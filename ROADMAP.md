@@ -1,6 +1,6 @@
 # Roadmap
 
-Status as of 2026-11-25.
+Status as of 2026-11-30.
 
 ## Done
 
@@ -26,25 +26,20 @@ Status as of 2026-11-25.
 
 1. **Chainguard checks.** Add a `.chainguard/ci` config so `run-ci` and the
    Chainguard checks run alongside GitHub Actions.
-2. **Tell "offline" apart from "login expired".** Today any failure of
-   `chainctl auth token` counts as an expired session, so being offline
-   also triggers the "run `cg-dev-auth login`" notification. Notify only
-   when the login really needs renewing; log network errors quietly.
-3. **Warn before the chainctl login expires.** chainctl renews the
-   short-lived tokens from its refresh token. When that refresh token
-   expires, everything fails until a browser sign-in. `chainctl auth status`
-   only reports the short-lived token's expiry, so either:
-   - record the time of each `cg-dev-auth login` and warn ahead, once the
-     refresh-token lifetime is known (from the log: first failure minus last
-     login) or configured; or
-   - ask the chainctl team to expose the refresh token's expiry in
-     `chainctl auth status`, and read it from there.
+2. **Test the login-expiry release on macOS** (built, not yet released). It
+   adds:
+   - "offline" vs "login expired", classified from chainctl's real messages,
+     with quiet retries for about a minute on wake;
+   - an expiry estimate (`auth_time` + `login_lifetime`, 20h by default) in
+     `status`, plus warnings from `warn_before` (2h);
+   - a shell prompt warning (`install --shell-hook`, zsh and bash);
+   - logged notification outcomes; no more duplicate log lines.
 
-   Not worth doing: `chainctl auth login --headless`. The device flow still
-   needs a person to approve a short-lived code, so it doesn't remove the
-   browser step.
-
-4. **More ecosystems: Go, .NET and Java.** Only after 2 and 3 are solved
+   To confirm on the Mac: the estimate matches the real login time,
+   notifications appear (or the log says why not), the prompt warning works
+   in a new terminal, and a wake without network logs `offline:` with no
+   warning. Recipes are in TESTING.md ("Login expiry warnings").
+3. **More ecosystems: Go, .NET and Java.** Only after 2 is confirmed
    (or there's a better plan for keeping logins alive), because these tools
    mostly read static config files, like npm. Each would follow the same
    pattern: a managed config edit, plus the background refresh where a
@@ -57,13 +52,22 @@ Status as of 2026-11-25.
    - **Java:** Maven `~/.m2/settings.xml` (mirror + server credentials) and
      Gradle (`~/.gradle/gradle.properties` or an init script). Both store the
      credential in a file, so they'd need the background refresh.
-5. **APK packages.** Support Chainguard OS / Wolfi packages from
+4. **APK packages.** Support Chainguard OS / Wolfi packages from
    `apk.cgr.dev`, mainly for building images on the laptop (apko, melange,
    or Dockerfiles that run `apk add`). To research: how those tools
    authenticate to `apk.cgr.dev`, and what chainctl already provides.
 
 ## Later ideas
 
+- Read the login expiry from chainctl instead of estimating it, if `chainctl auth
+  status` starts reporting the refresh token's expiry (worth asking the chainctl
+  team).
+- "Demo insurance": an opt-in fallback pull token in the Keychain, used only
+  when the login has expired. Held back because it brings back the long-lived
+  secret this project removes; revisit if the warnings aren't enough.
+- More shells for the prompt hook (fish, PowerShell).
+- Linux notifications (`notify-send`); WSL would need Windows toasts, which
+  is extra work. The prompt hook already works on both.
 - pnpm and bun (both read `.npmrc`).
 - Linux background refresh (systemd user timer); today Linux users schedule
   `cg-dev-auth refresh` themselves.
@@ -84,3 +88,12 @@ Status as of 2026-11-25.
   stores checksums of its own repacked zips. Check the tarball URL instead.
 - need to look at clean uninstall. The config is left behind on uninstall this
   causes the install to fail until the config is deleted.
+- chainctl login lifetime: about 20 hours by default (org-configurable), so
+  expect one `cg-dev-auth login` per working day. Observed on macOS
+  2026-11-26 to 2026-11-30.
+- The token's `auth_time` claim is the last interactive sign-in and stays
+  the same across refreshes, which is what the expiry estimate relies on.
+- chainctl messages seen in real logs: offline is `refresh token exchange
+  failed (the token is still valid) ... context deadline exceeded`; expired
+  is `no session for libraries.cgr.dev and no terminal to sign in at ... no
+  credentials available non-interactively`.

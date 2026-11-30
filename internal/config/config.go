@@ -43,6 +43,12 @@ type Config struct {
 	LibrariesRepo string `yaml:"libraries_repo,omitempty"`
 	// RefreshInterval is how often the background agent refreshes tokens.
 	RefreshInterval Duration `yaml:"refresh_interval"`
+	// LoginLifetime is how long a chainctl login (its refresh token) lasts
+	// after an interactive sign-in. Chainguard's default is about 20h; an org
+	// can change it.
+	LoginLifetime Duration `yaml:"login_lifetime"`
+	// WarnBefore is how long before the login expires to start warning.
+	WarnBefore Duration `yaml:"warn_before"`
 }
 
 // Default returns a config with defaults filled in for org.
@@ -52,6 +58,8 @@ func Default(org string) *Config {
 		Ecosystems:      []string{EcoNPM, EcoPython, EcoDocker},
 		PythonIndex:     "python",
 		RefreshInterval: Duration(5 * time.Minute),
+		LoginLifetime:   Duration(20 * time.Hour),
+		WarnBefore:      Duration(2 * time.Hour),
 	}
 }
 
@@ -75,6 +83,9 @@ func (c *Config) Validate() error {
 	}
 	if c.RefreshInterval.D() < time.Minute {
 		return fmt.Errorf("refresh_interval must be at least 1m, got %s", c.RefreshInterval.D())
+	}
+	if c.LoginLifetime.D() <= 0 || c.WarnBefore.D() < 0 {
+		return fmt.Errorf("login_lifetime must be positive and warn_before not negative")
 	}
 	return nil
 }

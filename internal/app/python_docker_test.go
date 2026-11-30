@@ -73,7 +73,7 @@ func TestPythonInstall(t *testing.T) {
 }
 
 func TestDockerInstall(t *testing.T) {
-	f := &fakeRunner{}
+	f := &fakeRunner{token: jwt(time.Now().Add(time.Hour))}
 	e, out := newTestEnv(t, f)
 	dockerDir := filepath.Join(e.Home, ".docker")
 	t.Setenv("DOCKER_CONFIG", dockerDir)

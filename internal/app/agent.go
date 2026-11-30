@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/billgrant/cg-dev-auth/internal/chainctl"
 	"github.com/billgrant/cg-dev-auth/internal/fsutil"
 	"github.com/billgrant/cg-dev-auth/internal/launchd"
 )
@@ -133,7 +132,7 @@ func AgentStatus(ctx context.Context, e *Env) []Check {
 	if _, err := e.exec(ctx, Cmd{Name: "launchctl", Args: []string{"print", launchdDomain() + "/" + launchd.Label}}); err != nil {
 		return []Check{{Fail, "launchd", "LaunchAgent installed but not loaded (run: cg-dev-auth install)"}}
 	}
-	checks := []Check{{OK, "launchd", fmt.Sprintf("refreshing every %s", e.Config.RefreshInterval.D())}}
+	checks := []Check{{OK, "launchd", fmt.Sprintf("refreshing every %s", human(e.Config.RefreshInterval.D()))}}
 	if last := lastLogLine(launchd.LogPath(e.Home)); last != "" {
 		checks = append(checks, Check{Info, "", "last run: " + last})
 	}
@@ -149,33 +148,6 @@ func lastLogLine(path string) string {
 	return strings.TrimSpace(lines[len(lines)-1])
 }
 
-// Agent is what the LaunchAgent runs: one refresh, logged with a timestamp.
-// When chainctl needs an interactive login it posts a macOS notification (at
-// most every notifyInterval) instead of opening a browser.
-func Agent(ctx context.Context, e *Env) error {
-	trimLog(launchd.LogPath(e.Home))
-	var buf strings.Builder
-	out := e.Out
-	e.Out = &buf
-	err := Refresh(ctx, e)
-	e.Out = out
-
-	stamp := e.Now().Format(time.RFC3339)
-	msg := strings.ReplaceAll(strings.TrimSpace(buf.String()), "\n", "; ")
-	if err != nil {
-		e.printf("%s error: %s\n", stamp, strings.ReplaceAll(err.Error(), "\n", " "))
-		if errors.Is(err, chainctl.ErrNotLoggedIn) {
-			e.notify("Chainguard session expired: run `cg-dev-auth login`")
-		}
-		return err
-	}
-	if msg == "" {
-		msg = "nothing to refresh"
-	}
-	e.printf("%s %s\n", stamp, msg)
-	return nil
-}
-
 // trimLog empties the log once it passes maxLogBytes. launchd opens it in
 // append mode, so truncating in place is safe.
 func trimLog(path string) {
@@ -184,16 +156,95 @@ func trimLog(path string) {
 	}
 }
 
-func (e *Env) notify(message string) {
+// ErrReported means the failure was already written to the output (the
+// agent's log); the CLI exits non-zero without printing it again.
+var ErrReported = errors.New("already reported")
+
+// Agent is what the LaunchAgent runs: one refresh, logged as a single
+// timestamped line.
+//
+//   - Chainguard unreachable (offline, Wi-Fi still connecting after wake):
+//     retry for about a minute, then log quietly and wait for the next run.
+//   - Login expired: notify (at most every notifyInterval).
+//   - Login expiring within warn_before: refresh as usual, and notify.
+//
+// Every run also updates the prompt message that the shell hook shows.
+func Agent(ctx context.Context, e *Env) error {
+	trimLog(launchd.LogPath(e.Home))
+	stamp := func() string { return e.Now().Format(time.RFC3339) }
+
+	token, attempts, err := e.tokenWithRetry(ctx)
+	login := e.assessLogin(token, err)
+	if werr := e.writePrompt(login.PromptMessage(e)); werr != nil {
+		e.printf("%s ! could not update %s: %v\n", stamp(), e.PromptPath(), werr)
+	}
+
+	switch login.Kind {
+	case LoginUnreachable:
+		e.printf("%s offline: could not reach Chainguard after %d attempts; will retry next run (%s)\n",
+			stamp(), attempts, oneLine(firstLine(chainctlDetail(err))))
+		return nil
+	case LoginExpired:
+		e.printf("%s error: %s (%s)\n", stamp(), login.Describe(e), oneLine(chainctlDetail(err)))
+		e.notify("expired", "Chainguard login expired: run cg-dev-auth login")
+		return ErrReported
+	case LoginError:
+		e.printf("%s error: %s\n", stamp(), oneLine(err.Error()))
+		return ErrReported
+	}
+
+	var buf strings.Builder
+	out := e.Out
+	e.Out = &buf
+	rerr := refreshWith(ctx, e, token)
+	e.Out = out
+	msg := strings.ReplaceAll(strings.TrimSpace(buf.String()), "\n", "; ")
+	if msg == "" {
+		msg = "nothing to refresh"
+	}
+	if !login.ExpiresAt.IsZero() {
+		msg += "; login expires " + e.clock(login.ExpiresAt)
+	}
+	if rerr != nil {
+		e.printf("%s error: %s; %s\n", stamp(), msg, oneLine(rerr.Error()))
+		return ErrReported
+	}
+	e.printf("%s %s\n", stamp(), msg)
+	if login.Kind == LoginExpiring {
+		e.notify("expiring", "Chainguard login expires at "+e.clock(login.ExpiresAt)+": run cg-dev-auth login")
+	}
+	return nil
+}
+
+// chainctlDetail returns chainctl's own message from a classified error.
+func chainctlDetail(err error) string {
+	if err == nil {
+		return ""
+	}
+	s := err.Error()
+	if i := strings.Index(s, "\n  ("); i >= 0 {
+		return strings.TrimSuffix(strings.TrimSpace(s[i+4:]), ")")
+	}
+	return s
+}
+
+// notify posts a macOS notification, at most once per notifyInterval for
+// each kind, and logs what happened so missing notifications can be traced.
+func (e *Env) notify(kind, message string) {
 	if e.goos() != "darwin" {
 		return
 	}
-	stampFile := filepath.Join(e.ConfigDir, "last-notify")
+	stamp := e.Now().Format(time.RFC3339)
+	stampFile := filepath.Join(e.ConfigDir, "last-notify-"+kind)
 	if fi, err := os.Stat(stampFile); err == nil && e.Now().Sub(fi.ModTime()) < notifyInterval {
+		e.printf("%s notification skipped (%s sent %s ago)\n", stamp, kind, e.Now().Sub(fi.ModTime()).Round(time.Minute))
 		return
 	}
 	script := fmt.Sprintf("display notification %q with title %q", message, "cg-dev-auth")
-	if _, err := e.exec(context.Background(), Cmd{Name: "osascript", Args: []string{"-e", script}}); err == nil {
-		_ = fsutil.WriteFileAtomic(stampFile, []byte(e.Now().Format(time.RFC3339)+"\n"), 0o644)
+	if _, err := e.exec(context.Background(), Cmd{Name: "osascript", Args: []string{"-e", script}}); err != nil {
+		e.printf("%s notification failed: %s\n", stamp, oneLine(err.Error()))
+		return
 	}
+	_ = fsutil.WriteFileAtomic(stampFile, []byte(stamp+"\n"), 0o644)
+	e.printf("%s notification sent: %s\n", stamp, message)
 }
