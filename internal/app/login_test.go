@@ -56,6 +56,7 @@ func agentEnv(t *testing.T, r *scriptedRunner) (*Env, *strings.Builder, *[]Cmd) 
 	e.Sleep = func(_ context.Context, d time.Duration) error { slept = append(slept, d); return nil }
 	var cmds []Cmd
 	e.Exec = func(_ context.Context, c Cmd) ([]byte, error) { cmds = append(cmds, c); return nil, nil }
+	e.LookPath = func(name string) (string, error) { return "", errors.New("not found") }
 	log := &strings.Builder{}
 	e.Out = log
 	return e, log, &cmds
@@ -129,7 +130,7 @@ func TestAgentExpiredNotifiesOnceAndLogsIt(t *testing.T) {
 		t.Fatalf("%d notifications", countNotify(*cmds))
 	}
 	l := log.String()
-	if !strings.Contains(l, "notification sent: Chainguard login expired") || !strings.Contains(l, "notification skipped (expired sent") {
+	if !strings.Contains(l, "notification sent (osascript): Chainguard login expired") || !strings.Contains(l, "notification skipped (expired sent") {
 		t.Fatalf("log:\n%s", l)
 	}
 	if strings.Count(l, "error: login expired") != 2 {
@@ -157,7 +158,7 @@ func TestAgentWarnsBeforeExpiry(t *testing.T) {
 	if err := Agent(context.Background(), e); err != nil {
 		t.Fatal(err)
 	}
-	if countNotify(*cmds) != 1 || !strings.Contains(log.String(), "notification sent: Chainguard login expires at") {
+	if countNotify(*cmds) != 1 || !strings.Contains(log.String(), "notification sent (osascript): Chainguard login expires at") {
 		t.Fatalf("log:\n%s", log)
 	}
 	if p := prompt(t, e); !strings.HasPrefix(p, "⚠ Chainguard login expires at ") {

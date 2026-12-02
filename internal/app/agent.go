@@ -186,11 +186,15 @@ func Agent(ctx context.Context, e *Env) error {
 		return nil
 	case LoginExpired:
 		e.printf("%s error: %s (%s)\n", stamp(), login.Describe(e), oneLine(chainctlDetail(err)))
-		e.notify("expired", "Chainguard login expired: run cg-dev-auth login")
+		e.notify("expired", "Chainguard login expired")
 		return ErrReported
 	case LoginError:
 		e.printf("%s error: %s\n", stamp(), oneLine(err.Error()))
 		return ErrReported
+	}
+
+	if login.Kind == LoginOK {
+		e.clearLoginNotifications(ctx)
 	}
 
 	var buf strings.Builder
@@ -211,7 +215,7 @@ func Agent(ctx context.Context, e *Env) error {
 	}
 	e.printf("%s %s\n", stamp(), msg)
 	if login.Kind == LoginExpiring {
-		e.notify("expiring", "Chainguard login expires at "+e.clock(login.ExpiresAt)+": run cg-dev-auth login")
+		e.notify("expiring", "Chainguard login expires at "+e.clock(login.ExpiresAt))
 	}
 	return nil
 }
@@ -226,25 +230,4 @@ func chainctlDetail(err error) string {
 		return strings.TrimSuffix(strings.TrimSpace(s[i+4:]), ")")
 	}
 	return s
-}
-
-// notify posts a macOS notification, at most once per notifyInterval for
-// each kind, and logs what happened so missing notifications can be traced.
-func (e *Env) notify(kind, message string) {
-	if e.goos() != "darwin" {
-		return
-	}
-	stamp := e.Now().Format(time.RFC3339)
-	stampFile := filepath.Join(e.ConfigDir, "last-notify-"+kind)
-	if fi, err := os.Stat(stampFile); err == nil && e.Now().Sub(fi.ModTime()) < notifyInterval {
-		e.printf("%s notification skipped (%s sent %s ago)\n", stamp, kind, e.Now().Sub(fi.ModTime()).Round(time.Minute))
-		return
-	}
-	script := fmt.Sprintf("display notification %q with title %q", message, "cg-dev-auth")
-	if _, err := e.exec(context.Background(), Cmd{Name: "osascript", Args: []string{"-e", script}}); err != nil {
-		e.printf("%s notification failed: %s\n", stamp, oneLine(err.Error()))
-		return
-	}
-	_ = fsutil.WriteFileAtomic(stampFile, []byte(stamp+"\n"), 0o644)
-	e.printf("%s notification sent: %s\n", stamp, message)
 }

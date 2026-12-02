@@ -221,7 +221,7 @@ func Uninstall(ctx context.Context, e *Env) error {
 	if err := RemoveShellHook(e); err != nil {
 		errs = append(errs, err)
 	}
-	for _, f := range []string{e.PromptPath(), filepath.Join(e.ConfigDir, "last-notify-expired"), filepath.Join(e.ConfigDir, "last-notify-expiring")} {
+	for _, f := range []string{e.PromptPath(), filepath.Join(e.ConfigDir, "last-notify-expired"), filepath.Join(e.ConfigDir, "last-notify-expiring"), filepath.Join(e.ConfigDir, "login.command")} {
 		_ = os.Remove(f)
 	}
 	if err := UninstallAgent(ctx, e); err != nil {

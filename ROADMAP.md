@@ -1,6 +1,6 @@
 # Roadmap
 
-Status as of 2026-11-30.
+Status as of 2026-12-02.
 
 ## Done
 
@@ -39,32 +39,28 @@ Status as of 2026-11-30.
    notifications appear (or the log says why not), the prompt warning works
    in a new terminal, and a wake without network logs `offline:` with no
    warning. Recipes are in TESTING.md ("Login expiry warnings").
-3. **Opt-in alert window with a "Log in now" button.** The goal is to know
-   *before* the login expires, at a convenient moment (say, before a demo),
-   not to find out from a 401. Logging in early resets the clock: a new
-   sign-in gives a fresh ~20 hours.
-   - Opt-in (`alerts: true` in the config, or `install --alerts`), because
-     it interrupts whatever you're doing.
-   - Shown by the background job with `osascript` `display alert`, which
-     needs no notification permission. It closes itself after a few minutes
-     so it doesn't hold up the next run.
-   - **Before expiry** (at `warn_before`): "Chainguard login expires at
-     15:04", with buttons **Log in now** and **Later**. "Later" waits until a
-     second reminder closer to expiry (e.g. 30 minutes before).
-   - **After expiry:** "Chainguard login expired", with **Log in now**.
-   - **Log in now** runs `chainctl auth login` from the background job: the
-     browser opens, you sign in, and the job refreshes everything. To check:
-     that the browser sign-in works when started from a LaunchAgent, and
-     what happens if you close the browser without signing in.
-   - Throttled like notifications, so an ignored alert doesn't come back
-     every 5 minutes.
+3. **Test click-to-log-in notifications on macOS** (built, not yet
+   released). The goal is to know *before* the login expires, at a
+   convenient moment, not from a 401. Logging in early resets the clock: a
+   new sign-in gives a fresh ~20 hours.
+   - Notifications now come from terminal-notifier, a dependency of the
+     Homebrew cask, so they no longer depend on Script Editor's permission
+     (the likely reason `osascript` banners were dropped).
+   - They appear top right, and you can ignore them: **clicking one opens
+     Terminal and runs `cg-dev-auth login`** (via `login.command`, so no
+     extra macOS permission is needed).
+   - A new one replaces the last (one group), and logging in removes it and
+     resets the 2-hour throttle.
+   - `status` shows a `notify` line from `terminal-notifier -diagnose`.
+     Without terminal-notifier, it falls back to `osascript`.
+   - The cask is now macOS-only (terminal-notifier is macOS-only); Linux
+     uses the release tarballs or `go install`.
 
-   Related: `display notification` banners from the background job are
-   dropped by macOS. `osascript` reports success, but nothing appears
-   (seen 2026-11-30); from Terminal they appear. The likely cause is that
-   they're attributed to Script Editor, which has no notification
-   permission. Try allowing Script Editor in System Settings →
-   Notifications; if that's the fix, document it in the README.
+   To confirm on the Mac: the permission prompt, "Alerts" style keeping the
+   notification on screen, and the click opening Terminal and signing in.
+   If clicking feels unclear, the next step is a labelled **Log in now**
+   button (`terminal-notifier -action`, which waits for the click, so the
+   background job would have to start it without waiting).
 4. **More ecosystems: Go, .NET and Java.** Only after 2 is confirmed
    (or there's a better plan for keeping logins alive), because these tools
    mostly read static config files, like npm. Each would follow the same

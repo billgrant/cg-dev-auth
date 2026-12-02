@@ -70,7 +70,9 @@ pull tokens to create, store or rotate.
 brew install billgrant/tap/cg-dev-auth
 ```
 
-Or with Go 1.24+: `go install github.com/billgrant/cg-dev-auth/cmd/cg-dev-auth@latest`.
+Homebrew also installs [terminal-notifier](https://github.com/julienXX/terminal-notifier)
+for the login notifications. With Go 1.24+ instead:
+`go install github.com/billgrant/cg-dev-auth/cmd/cg-dev-auth@latest && brew install terminal-notifier`.
 
 ## Quick start
 
@@ -111,6 +113,7 @@ docker
   ✓ helper       returns a credential for cgr.dev
 background
   ✓ launchd      refreshing every 5m
+  ✓ notify       terminal-notifier: notifications appear top right; click one to log in
 ```
 
 Then try a tool for real: [TESTING.md](TESTING.md) has a recipe for each
@@ -150,12 +153,15 @@ cg-dev-auth tells you before it becomes a problem:
   your last sign-in (the token's `auth_time`) plus `login_lifetime` from the
   config, 20h by default. If your org uses a different lifetime, set
   `login_lifetime` to match.
-- **From 2 hours before** (`warn_before`), the background refresh sends a
-  macOS notification, and with `--shell-hook` your terminal shows
+- **From 2 hours before** (`warn_before`), a notification appears at the
+  top right of the screen: *"Chainguard login expires at 15:04: click to
+  log in"*. **Click it** and a Terminal window opens and runs
+  `cg-dev-auth login`: sign in in the browser, and you're covered for
+  another 20 hours. With `--shell-hook`, your terminal also shows
   `⚠ Chainguard login expires at 15:04: run cg-dev-auth login` above the
-  prompt. Run it before a demo and you're covered for another 20 hours.
-- **Once it has expired,** you get *"Chainguard login expired: run
-  cg-dev-auth login"*, as a notification and above the prompt. npm and yarn
+  prompt.
+- **Once it has expired,** the notification says *"Chainguard login
+  expired: click to log in"*, and so does the prompt line. npm and yarn
   keep working until their last token runs out (up to about an hour);
   pip, uv and Docker fail on their next request.
 - **Being offline isn't an expired login.** When Chainguard can't be reached
@@ -164,8 +170,18 @@ cg-dev-auth tells you before it becomes a problem:
   run. No warnings.
 
 Each warning is shown once per terminal (and again if it changes), and
-notifications are sent at most every 2 hours. `cg-dev-auth login` clears
-them all.
+notifications are sent at most every 2 hours; a new one replaces the last.
+Logging in, by clicking or with `cg-dev-auth login`, clears them all.
+
+**Notifications come from
+[terminal-notifier](https://github.com/julienXX/terminal-notifier),** which
+the Homebrew cask installs. The first one makes macOS ask whether
+terminal-notifier may send notifications: allow it. To keep them on screen
+until you act, set System Settings → Notifications → terminal-notifier →
+alert style to **Alerts**; with **Banners** they slide away after a few
+seconds, and you'll find them in Notification Centre. Without
+terminal-notifier, cg-dev-auth falls back to a plain `osascript` banner,
+which macOS often hides and which can't start a login.
 
 ## Troubleshooting
 
@@ -177,7 +193,8 @@ them all.
 | `status`: `keyring ... not found on PATH` | `uv tool update-shell` (or `pipx ensurepath`), then open a new terminal |
 | `docker pull cgr.dev/...`: `unauthorized` | Check `cg-dev-auth status` (the `helper` line), and that your org can pull that image: `chainctl images repos list --parent YOUR_ORG` |
 | `brew install` won't overwrite `/opt/homebrew/bin/cg-dev-auth` | It's a copy you built by hand: delete it, run `brew install` again, then `cg-dev-auth install` |
-| Warnings never appear as notifications | The log says why: `grep notification ~/Library/Logs/cg-dev-auth.log` shows `notification sent`, `skipped` or `failed: ...`. If they're sent but not shown, check System Settings → Notifications (look for Script Editor) and Focus modes. `--shell-hook` doesn't depend on notifications |
+| Notifications never appear | Run `terminal-notifier -diagnose`: it says what's blocking them (permission not granted, a Focus mode, Scheduled Summary). The log shows each attempt: `grep notification ~/Library/Logs/cg-dev-auth.log` (`sent`, `skipped`, `blocked` or `failed`). `cg-dev-auth status` has a `notify` line too. The prompt warning (`--shell-hook`) doesn't depend on notifications |
+| Clicking the notification does nothing | Check `~/.config/cg-dev-auth/login.command` exists. Running `open -a Terminal ~/.config/cg-dev-auth/login.command` does the same as the click |
 | The prompt warning doesn't show | Open a new terminal (the hook loads at startup) and check `cg-dev-auth status` for the `prompt` line. The message comes from `~/.config/cg-dev-auth/prompt-message`, which the background refresh updates every 5 minutes |
 | `offline: could not reach Chainguard` in the log | Harmless: the Mac had no network (often right after waking). It retries on the next run |
 | `init`: `config.yaml already exists` | `cg-dev-auth init --org YOUR_ORG --force` |
@@ -266,7 +283,8 @@ first edit. `state.json` records any value that was replaced, so `off` and
 ## Linux
 
 Everything except the background refresh and notifications works on Linux,
-including `--shell-hook` (zsh and bash). npm and yarn store
+including `--shell-hook` (zsh and bash). Install from the release tarballs
+or with `go install`: the Homebrew cask is macOS-only. npm and yarn store
 a token that lasts about an hour, so schedule a refresh yourself, e.g.
 with cron:
 

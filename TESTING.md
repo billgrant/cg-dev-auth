@@ -195,6 +195,39 @@ refresh sends the matching notification (`grep notification
 ~/Library/Logs/cg-dev-auth.log` shows whether it was sent). Put
 `warn_before` back to `2h` afterwards.
 
+### Clicking the notification
+
+Notifications come from terminal-notifier (installed with the Homebrew
+cask). Check it's allowed to show them:
+
+```sh
+terminal-notifier -diagnose     # authorization, alert style, Focus modes
+cg-dev-auth status | grep notify
+```
+
+Set System Settings → Notifications → terminal-notifier → alert style to
+**Alerts**, so notifications stay until you click them.
+
+To see one without waiting, use the `warn_before: 24h` trick above, clear
+the 2-hour throttle and run the background job now:
+
+```sh
+rm -f ~/.config/cg-dev-auth/last-notify-*
+launchctl kickstart -k gui/$(id -u)/dev.cg-dev-auth.refresh
+grep notification ~/Library/Logs/cg-dev-auth.log | tail -1
+# … notification sent (terminal-notifier): Chainguard login expires at …
+```
+
+A notification appears top right: *"Chainguard login expires at 15:04:
+click to log in"*. Click it: a Terminal window opens and runs
+`cg-dev-auth login`, the browser opens, and once you've signed in the
+window shows the refresh. `status` then shows a fresh expiry about 20
+hours away.
+
+With `warn_before: 24h` still set, even a fresh login counts as "expiring
+soon", so the prompt warning stays. Put `warn_before` back to `2h` and run
+`cg-dev-auth refresh`: the warning clears.
+
 ### A real expiry
 
 `chainctl auth logout` ends the login straight away:

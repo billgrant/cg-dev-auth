@@ -289,6 +289,9 @@ func Refresh(ctx context.Context, e *Env) error {
 	if err != nil {
 		return err
 	}
+	if login.Kind == LoginOK {
+		e.clearLoginNotifications(ctx)
+	}
 	return refreshWith(ctx, e, token)
 }
 
@@ -353,6 +356,9 @@ func Status(ctx context.Context, e *Env, online bool) error {
 	if e.needsToken(enabled(e)) {
 		order = append(order, "background")
 		checks["background"] = AgentStatus(ctx, e)
+		if e.goos() == "darwin" {
+			checks["background"] = append(checks["background"], notificationCheck(ctx, e))
+		}
 	}
 
 	failed := false

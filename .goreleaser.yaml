@@ -7,18 +7,35 @@ before:
     - go test ./...
 
 builds:
-  - id: cg-dev-auth
+  # Split by OS so the Homebrew cask can be macOS-only: it depends on
+  # terminal-notifier, which Homebrew only offers on macOS.
+  - id: darwin
     main: ./cmd/cg-dev-auth
     binary: cg-dev-auth
     env:
       - CGO_ENABLED=0
-    goos: [darwin, linux]
+    goos: [darwin]
+    goarch: [arm64, amd64]
+    ldflags:
+      - -s -w -X main.version={{ .Version }}
+  - id: linux
+    main: ./cmd/cg-dev-auth
+    binary: cg-dev-auth
+    env:
+      - CGO_ENABLED=0
+    goos: [linux]
     goarch: [arm64, amd64]
     ldflags:
       - -s -w -X main.version={{ .Version }}
 
 archives:
-  - formats: [tar.gz]
+  - id: darwin
+    ids: [darwin]
+    formats: [tar.gz]
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+  - id: linux
+    ids: [linux]
+    formats: [tar.gz]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
 
 checksum:
@@ -37,7 +54,11 @@ homebrew_casks:
       token: "{{ .Env.HOMEBREW_TAP_GITHUB_TOKEN }}"
     homepage: https://github.com/billgrant/cg-dev-auth
     description: Point npm, yarn, pip, uv and Docker at Chainguard and keep their credentials fresh
+    ids: [darwin]
     binaries: [cg-dev-auth]
+    dependencies:
+      # Clickable notifications: clicking one opens Terminal and runs `cg-dev-auth login`.
+      - formula: terminal-notifier
     caveats: |
       Get started:
         cg-dev-auth init --org YOUR_ORG
