@@ -39,8 +39,8 @@ Status as of 2026-12-02.
    notifications appear (or the log says why not), the prompt warning works
    in a new terminal, and a wake without network logs `offline:` with no
    warning. Recipes are in TESTING.md ("Login expiry warnings").
-3. **Test click-to-log-in notifications on macOS** (built, not yet
-   released). The goal is to know *before* the login expires, at a
+3. **Test click-to-log-in notifications on macOS** (released as
+   v0.3.0). The goal is to know *before* the login expires, at a
    convenient moment, not from a 401. Logging in early resets the clock: a
    new sign-in gives a fresh ~20 hours.
    - Notifications now come from terminal-notifier, a dependency of the
@@ -80,6 +80,10 @@ Status as of 2026-12-02.
    authenticate to `apk.cgr.dev`, and what chainctl already provides.
 
 ## Later ideas
+
+- A testing channel, once anyone else uses cg-dev-auth: pre-release tags
+  (e.g. `v0.4.0-rc.1`) published to a separate `cg-dev-auth@beta` cask, so
+  `brew install billgrant/tap/cg-dev-auth` only gets tested releases.
 
 - Read the login expiry from chainctl instead of estimating it, if `chainctl auth
   status` starts reporting the refresh token's expiry (worth asking the chainctl
