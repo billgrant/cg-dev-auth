@@ -199,6 +199,10 @@ func TestStatusShowsLoginExpiry(t *testing.T) {
 	if !strings.Contains(out.String(), "login expires at") || !strings.Contains(out.String(), "(in 18h)") {
 		t.Fatalf("status:\n%s", out)
 	}
+	// The test config is built in memory, so both values are defaults.
+	if !strings.Contains(out.String(), "· settings     login_lifetime 20h (default), warn_before 2h (default)") {
+		t.Fatalf("status settings line:\n%s", out)
+	}
 
 	// Offline: a warning that says so, not "expired".
 	e.Chainctl.Runner = &scriptedRunner{errs: []error{errors.New(msgOffline)}}

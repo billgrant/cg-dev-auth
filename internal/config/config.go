@@ -49,7 +49,15 @@ type Config struct {
 	LoginLifetime Duration `yaml:"login_lifetime"`
 	// WarnBefore is how long before the login expires to start warning.
 	WarnBefore Duration `yaml:"warn_before"`
+
+	// set records the keys the file on disk sets; the rest keep their
+	// defaults. A config written by an older version lacks newer keys.
+	set map[string]bool
 }
+
+// FromFile reports whether the loaded file sets key (a YAML key such as
+// "warn_before"), as opposed to the value being a default.
+func (c *Config) FromFile(key string) bool { return c.set[key] }
 
 // Default returns a config with defaults filled in for org.
 func Default(org string) *Config {
@@ -118,6 +126,14 @@ func Load(path string) (*Config, error) {
 	c := Default("")
 	if err := yaml.Unmarshal(data, c); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
+	}
+	var keys map[string]yaml.Node
+	if err := yaml.Unmarshal(data, &keys); err != nil {
+		return nil, fmt.Errorf("parse %s: %w", path, err)
+	}
+	c.set = map[string]bool{}
+	for k := range keys {
+		c.set[k] = true
 	}
 	if err := c.Validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", path, err)

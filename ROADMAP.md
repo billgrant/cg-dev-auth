@@ -1,6 +1,6 @@
 # Roadmap
 
-Status as of 2026-12-02.
+Status as of 2026-12-03.
 
 ## Done
 
@@ -21,6 +21,8 @@ Status as of 2026-12-02.
   and the LaunchAgent uses the brew binary.
 - README for first-time users (why it exists, prerequisites,
   troubleshooting), ready to share with the team.
+- v0.3.1: `status` shows `login_lifetime` and `warn_before`, marked
+  `(default)` when `config.yaml` (e.g. one written by v0.1.0) leaves them out.
 
 ## Next
 

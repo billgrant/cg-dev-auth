@@ -96,6 +96,7 @@ A healthy `status` looks like this:
 chainctl
   ✓ login        logged in; login expires at Tue 09:57 (in 16h14m)
   · estimate: last sign-in + login_lifetime (20h); tokens renew without a browser until then
+  · settings     login_lifetime 20h, warn_before 2h
   ✓ prompt       login warnings shown above the prompt (/Users/you/.zshrc)
 npm
   ✓ .npmrc       registry https://libraries.cgr.dev/javascript/
@@ -152,7 +153,9 @@ cg-dev-auth tells you before it becomes a problem:
 - **`status`** shows when the login expires. It's an estimate: the time of
   your last sign-in (the token's `auth_time`) plus `login_lifetime` from the
   config, 20h by default. If your org uses a different lifetime, set
-  `login_lifetime` to match.
+  `login_lifetime` to match. The `settings` line in `status` shows both
+  values, marked `(default)` when `config.yaml` doesn't set them (configs
+  created before v0.2.0 don't).
 - **From 2 hours before** (`warn_before`), a notification appears at the
   top right of the screen: *"Chainguard login expires at 15:04: click to
   log in"*. **Click it** and a Terminal window opens and runs

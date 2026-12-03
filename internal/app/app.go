@@ -339,7 +339,7 @@ func Status(ctx context.Context, e *Env, online bool) error {
 	if login.Kind == LoginOK && !login.ExpiresAt.IsZero() {
 		cc = append(cc, Check{Info, "", fmt.Sprintf("estimate: last sign-in + login_lifetime (%s); tokens renew without a browser until then", human(e.Config.LoginLifetime.D()))})
 	}
-	cc = append(cc, shellHookCheck(e))
+	cc = append(cc, settingsCheck(e), shellHookCheck(e))
 	order = append(order, "chainctl")
 	checks["chainctl"] = cc
 
@@ -379,6 +379,26 @@ func Status(ctx context.Context, e *Env, online bool) error {
 		return errors.New("some checks failed")
 	}
 	return nil
+}
+
+// settingsCheck shows the login timing settings in effect, marking those
+// config.yaml does not set (configs written before v0.2.0 lack both).
+func settingsCheck(e *Env) Check {
+	var parts []string
+	for _, s := range []struct {
+		key string
+		d   time.Duration
+	}{
+		{"login_lifetime", e.Config.LoginLifetime.D()},
+		{"warn_before", e.Config.WarnBefore.D()},
+	} {
+		p := s.key + " " + human(s.d)
+		if !e.Config.FromFile(s.key) {
+			p += " (default)"
+		}
+		parts = append(parts, p)
+	}
+	return Check{Info, "settings", strings.Join(parts, ", ")}
 }
 
 // tokenCheck describes a stored token's remaining lifetime.
