@@ -58,8 +58,20 @@ Status as of 2026-12-03.
    - The cask is now macOS-only (terminal-notifier is macOS-only); Linux
      uses the release tarballs or `go install`.
 
-   To confirm on the Mac: the permission prompt, "Alerts" style keeping the
-   notification on screen, and the click opening Terminal and signing in.
+   **Confirmed on macOS 2026-12-03 (v0.3.1), with a staged warning
+   (`warn_before: 24h`):** the permission prompt, the notification staying
+   on screen once the style is Alerts/Persistent, and clicking it opening
+   Terminal and signing in. **Still to test: a real expiry** (needs a full
+   ~20h login to run out).
+
+   **Requirement: the notification must stay on screen until it's closed or
+   clicked.** A warning that slides away after five seconds is easy to miss,
+   and missing it is the problem this project exists to solve. On macOS this
+   depends on a per-app setting that only the user can change (Banners by
+   default), and `status` can't read it, so for now it's a documented setup
+   step (README, "Make the notification stay on screen"). Any other OS, or
+   other users, need the same guarantee: see "Later ideas".
+
    If clicking feels unclear, the next step is a labelled **Log in now**
    button (`terminal-notifier -action`, which waits for the click, so the
    background job would have to start it without waiting).
@@ -82,6 +94,15 @@ Status as of 2026-12-03.
    authenticate to `apk.cgr.dev`, and what chainctl already provides.
 
 ## Later ideas
+
+- **Persistent notifications, checked.** `status` should warn when
+  terminal-notifier is set to Banners, not just when it's blocked, if
+  `terminal-notifier -diagnose` (or something else) reports the style. On
+  Linux or Windows, pick a notification type that stays until dismissed
+  (e.g. `notify-send --urgency=critical`), and check it the same way.
+- `status` login line: when the login is inside `warn_before`, say so
+  ("login expires at …: run `cg-dev-auth login`") instead of relying on the
+  `!` marker. The current text reads like a healthy login.
 
 - A testing channel, once anyone else uses cg-dev-auth: pre-release tags
   (e.g. `v0.4.0-rc.1`) published to a separate `cg-dev-auth@beta` cask, so

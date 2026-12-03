@@ -70,6 +70,9 @@ pull tokens to create, store or rotate.
 brew install billgrant/tap/cg-dev-auth
 ```
 
+To upgrade later: `brew update && brew upgrade cg-dev-auth`. Without
+`brew update`, Homebrew can miss a new release for up to a day.
+
 Homebrew also installs [terminal-notifier](https://github.com/julienXX/terminal-notifier)
 for the login notifications. With Go 1.24+ instead:
 `go install github.com/billgrant/cg-dev-auth/cmd/cg-dev-auth@latest && brew install terminal-notifier`.
@@ -176,15 +179,42 @@ Each warning is shown once per terminal (and again if it changes), and
 notifications are sent at most every 2 hours; a new one replaces the last.
 Logging in, by clicking or with `cg-dev-auth login`, clears them all.
 
-**Notifications come from
-[terminal-notifier](https://github.com/julienXX/terminal-notifier),** which
-the Homebrew cask installs. The first one makes macOS ask whether
-terminal-notifier may send notifications: allow it. To keep them on screen
-until you act, set System Settings → Notifications → terminal-notifier →
-alert style to **Alerts**; with **Banners** they slide away after a few
-seconds, and you'll find them in Notification Centre. Without
-terminal-notifier, cg-dev-auth falls back to a plain `osascript` banner,
-which macOS often hides and which can't start a login.
+### Make the notification stay on screen (recommended)
+
+The warning is meant to stay at the top right **until you deal with it**:
+click it to log in, or close it to do it later. macOS doesn't do that by
+default. Every app starts with **Banners**, which slide away after about
+five seconds, so you can easily miss the warning. Only you can change this
+setting; cg-dev-auth can't set it for you.
+
+1. **Allow notifications.** The first notification makes macOS ask whether
+   terminal-notifier may send notifications: click **Allow**. If you missed
+   that, turn on **Allow notifications** in step 2.
+2. **Make them persistent.** Open System Settings → Notifications →
+   **terminal-notifier** and set the alert style to **Alerts**. Recent
+   macOS versions call it **Persistent**, with **Temporary** for banners.
+3. **Check it** without waiting for a real expiry. Set `warn_before: 24h`
+   in `~/.config/cg-dev-auth/config.yaml`, then run:
+
+   ```sh
+   rm -f ~/.config/cg-dev-auth/last-notify-*      # clear the 2-hour limit
+   launchctl kickstart -k gui/$(id -u)/dev.cg-dev-auth.refresh
+   ```
+
+   The notification should stay top right until you close it or click it.
+   Clicking opens Terminal and runs `cg-dev-auth login`. Then remove the
+   `warn_before` line (2h is the default) and run `cg-dev-auth refresh`.
+
+`cg-dev-auth status` (the `notify` line) checks that notifications are
+allowed, but **not** whether they're Alerts or Banners. Check that setting
+yourself, and again after a macOS upgrade.
+
+Notifications come from
+[terminal-notifier](https://github.com/julienXX/terminal-notifier), which
+the Homebrew cask installs. Without it, cg-dev-auth falls back to a plain
+`osascript` banner, which macOS often hides and which can't start a login.
+The shell prompt warning (`--shell-hook`) doesn't depend on notifications at
+all.
 
 ## Troubleshooting
 
@@ -197,6 +227,7 @@ which macOS often hides and which can't start a login.
 | `docker pull cgr.dev/...`: `unauthorized` | Check `cg-dev-auth status` (the `helper` line), and that your org can pull that image: `chainctl images repos list --parent YOUR_ORG` |
 | `brew install` won't overwrite `/opt/homebrew/bin/cg-dev-auth` | It's a copy you built by hand: delete it, run `brew install` again, then `cg-dev-auth install` |
 | Notifications never appear | Run `terminal-notifier -diagnose`: it says what's blocking them (permission not granted, a Focus mode, Scheduled Summary). The log shows each attempt: `grep notification ~/Library/Logs/cg-dev-auth.log` (`sent`, `skipped`, `blocked` or `failed`). `cg-dev-auth status` has a `notify` line too. The prompt warning (`--shell-hook`) doesn't depend on notifications |
+| The notification disappears after a few seconds | It's set to Banners, the macOS default. Set System Settings → Notifications → terminal-notifier → alert style to **Alerts** (**Persistent** on recent macOS); see [Make the notification stay on screen](#make-the-notification-stay-on-screen-recommended). A missed banner is still in Notification Centre |
 | Clicking the notification does nothing | Check `~/.config/cg-dev-auth/login.command` exists. Running `open -a Terminal ~/.config/cg-dev-auth/login.command` does the same as the click |
 | The prompt warning doesn't show | Open a new terminal (the hook loads at startup) and check `cg-dev-auth status` for the `prompt` line. The message comes from `~/.config/cg-dev-auth/prompt-message`, which the background refresh updates every 5 minutes |
 | `offline: could not reach Chainguard` in the log | Harmless: the Mac had no network (often right after waking). It retries on the next run |

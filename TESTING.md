@@ -206,7 +206,10 @@ cg-dev-auth status | grep notify
 ```
 
 Set System Settings → Notifications → terminal-notifier → alert style to
-**Alerts**, so notifications stay until you click them.
+**Alerts** (**Persistent** on recent macOS), so notifications stay until you
+close or click them. With the default, **Banners**, they slide away after
+about five seconds. The log still says `sent`, and `status` can't tell the
+two styles apart, so you have to check this one by eye.
 
 To see one without waiting, use the `warn_before: 24h` trick above, clear
 the 2-hour throttle and run the background job now:
@@ -219,7 +222,8 @@ grep notification ~/Library/Logs/cg-dev-auth.log | tail -1
 ```
 
 A notification appears top right: *"Chainguard login expires at 15:04:
-click to log in"*. Click it: a Terminal window opens and runs
+click to log in"*. Wait ten seconds: it should still be there. If it slid
+away, the style is still Banners. Click it: a Terminal window opens and runs
 `cg-dev-auth login`, the browser opens, and once you've signed in the
 window shows the refresh. `status` then shows a fresh expiry about 20
 hours away.
