@@ -41,6 +41,11 @@ Status as of 2026-12-03.
    notifications appear (or the log says why not), the prompt warning works
    in a new terminal, and a wake without network logs `offline:` with no
    warning. Recipes are in TESTING.md ("Login expiry warnings").
+
+   **Partly confirmed 2026-12-03 (v0.3.1), with a staged warning
+   (`warn_before: 24h`):** `status` shows the estimated expiry and the
+   warning, and notifications are sent and logged. Still to do: the
+   estimate against a real expiry, and a wake without network.
 3. **Test click-to-log-in notifications on macOS** (released as
    v0.3.0). The goal is to know *before* the login expires, at a
    convenient moment, not from a 401. Logging in early resets the clock: a
@@ -75,7 +80,19 @@ Status as of 2026-12-03.
    If clicking feels unclear, the next step is a labelled **Log in now**
    button (`terminal-notifier -action`, which waits for the click, so the
    background job would have to start it without waiting).
-4. **More ecosystems: Go, .NET and Java.** Only after 2 is confirmed
+4. **Make Yarn Classic support explicit.** Today `install` adds
+   `always-auth` only if `yarn --version` succeeds and reports 1.x, and it
+   says nothing when the probe fails. On 2026-12-03 Homebrew's yarn 1.22.22
+   couldn't run at all: its `#!/usr/bin/env node` found no `node`, because
+   nvm's lazy-load shell function isn't a binary (`brew install node` fixed
+   it). In that state `install` would silently leave `always-auth` out, and
+   Yarn would fail with `Couldn't find package ... on the "npm" registry`.
+   Options:
+   - a `yarn_classic: auto|true|false` key in `config.yaml`, shown on the
+     `status` settings line, with `auto` reporting when the probe fails;
+   - or write `always-auth` to `~/.yarnrc` (read by Yarn Classic, not by
+     npm) and drop detection entirely. Untested.
+5. **More ecosystems: Go, .NET and Java.** Only after 2 is confirmed
    (or there's a better plan for keeping logins alive), because these tools
    mostly read static config files, like npm. Each would follow the same
    pattern: a managed config edit, plus the background refresh where a
@@ -88,7 +105,7 @@ Status as of 2026-12-03.
    - **Java:** Maven `~/.m2/settings.xml` (mirror + server credentials) and
      Gradle (`~/.gradle/gradle.properties` or an init script). Both store the
      credential in a file, so they'd need the background refresh.
-5. **APK packages.** Support Chainguard OS / Wolfi packages from
+6. **APK packages.** Support Chainguard OS / Wolfi packages from
    `apk.cgr.dev`, mainly for building images on the laptop (apko, melange,
    or Dockerfiles that run `apk add`). To research: how those tools
    authenticate to `apk.cgr.dev`, and what chainctl already provides.
@@ -123,9 +140,6 @@ Status as of 2026-12-03.
 - Named Libraries repositories end to end (`init --repo`, partly built).
 - A `compare` command that runs the upstream/Chainguard comparisons from
   TESTING.md automatically.
-- Revisit Yarn Classic's `always-auth` detection. It worked once `install`
-  was re-run with Yarn 1 on PATH; writing it to `~/.yarnrc` instead (which
-  npm doesn't read) might remove the need for detection. Untested.
 
 ## Notes
 
@@ -146,3 +160,8 @@ Status as of 2026-12-03.
   failed (the token is still valid) ... context deadline exceeded`; expired
   is `no session for libraries.cgr.dev and no terminal to sign in at ... no
   credentials available non-interactively`.
+- Demo tips (2026-12-03): zsh doesn't treat `#` as a comment in pasted
+  commands unless `setopt interactivecomments` is on, so keep paste-ready
+  blocks free of trailing comments. Never `cat` `~/.npmrc` or
+  `~/.yarnrc.yml` to show or check them: they hold a live token (use
+  `status`, or `grep always-auth ~/.npmrc`).
