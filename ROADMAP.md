@@ -1,6 +1,6 @@
 # Roadmap
 
-Status as of 2026-12-03.
+Status as of 2026-12-07.
 
 ## Done
 
@@ -21,66 +21,36 @@ Status as of 2026-12-03.
   and the LaunchAgent uses the brew binary.
 - README for first-time users (why it exists, prerequisites,
   troubleshooting), ready to share with the team.
+- **Login-expiry warnings (v0.2.0) and click-to-log-in notifications
+  (v0.3.0), confirmed on macOS with v0.3.1.** Staged with `warn_before: 24h`
+  on 2026-12-03, used in a customer demo on 2026-12-04, and through a real
+  expiry over the weekend of 2026-12-04 to 2026-12-07:
+  - `status` shows the estimated expiry (`auth_time` + `login_lifetime`)
+    and the warning; the estimate matched the real expiry (signed in the
+    evening of 12-03, expired about 16:00 on 12-04).
+  - Notifications come from terminal-notifier (a cask dependency), stay on
+    screen once the style is Alerts/Persistent, and clicking one opens
+    Terminal and runs `cg-dev-auth login` (via `login.command`).
+  - After expiry: *"Chainguard login expired"* notifications, at most one
+    every 2 hours (one per day over the weekend), logged as `notification sent`.
 - v0.3.1: `status` shows `login_lifetime` and `warn_before`, marked
   `(default)` when `config.yaml` (e.g. one written by v0.1.0) leaves them out.
+
+## Requirements
+
+- **A login warning must stay on screen until it's closed or clicked.** A
+  warning that slides away after five seconds is easy to miss, and missing
+  it is the problem this project exists to solve. On macOS this depends on a
+  per-app setting that only the user can change (Banners by default), and
+  `status` can't read it, so for now it's a documented setup step (README,
+  "Make the notification stay on screen"). Any other OS, or other users,
+  need the same guarantee: see "Later ideas".
 
 ## Next
 
 1. **Chainguard checks.** Add a `.chainguard/ci` config so `run-ci` and the
    Chainguard checks run alongside GitHub Actions.
-2. **Test the login-expiry release on macOS** (released as v0.2.0). It
-   adds:
-   - "offline" vs "login expired", classified from chainctl's real messages,
-     with quiet retries for about a minute on wake;
-   - an expiry estimate (`auth_time` + `login_lifetime`, 20h by default) in
-     `status`, plus warnings from `warn_before` (2h);
-   - a shell prompt warning (`install --shell-hook`, zsh and bash);
-   - logged notification outcomes; no more duplicate log lines.
-
-   To confirm on the Mac: the estimate matches the real login time,
-   notifications appear (or the log says why not), the prompt warning works
-   in a new terminal, and a wake without network logs `offline:` with no
-   warning. Recipes are in TESTING.md ("Login expiry warnings").
-
-   **Partly confirmed 2026-12-03 (v0.3.1), with a staged warning
-   (`warn_before: 24h`):** `status` shows the estimated expiry and the
-   warning, and notifications are sent and logged. Still to do: the
-   estimate against a real expiry, and a wake without network.
-3. **Test click-to-log-in notifications on macOS** (released as
-   v0.3.0). The goal is to know *before* the login expires, at a
-   convenient moment, not from a 401. Logging in early resets the clock: a
-   new sign-in gives a fresh ~20 hours.
-   - Notifications now come from terminal-notifier, a dependency of the
-     Homebrew cask, so they no longer depend on Script Editor's permission
-     (the likely reason `osascript` banners were dropped).
-   - They appear top right, and you can ignore them: **clicking one opens
-     Terminal and runs `cg-dev-auth login`** (via `login.command`, so no
-     extra macOS permission is needed).
-   - A new one replaces the last (one group), and logging in removes it and
-     resets the 2-hour throttle.
-   - `status` shows a `notify` line from `terminal-notifier -diagnose`.
-     Without terminal-notifier, it falls back to `osascript`.
-   - The cask is now macOS-only (terminal-notifier is macOS-only); Linux
-     uses the release tarballs or `go install`.
-
-   **Confirmed on macOS 2026-12-03 (v0.3.1), with a staged warning
-   (`warn_before: 24h`):** the permission prompt, the notification staying
-   on screen once the style is Alerts/Persistent, and clicking it opening
-   Terminal and signing in. **Still to test: a real expiry** (needs a full
-   ~20h login to run out).
-
-   **Requirement: the notification must stay on screen until it's closed or
-   clicked.** A warning that slides away after five seconds is easy to miss,
-   and missing it is the problem this project exists to solve. On macOS this
-   depends on a per-app setting that only the user can change (Banners by
-   default), and `status` can't read it, so for now it's a documented setup
-   step (README, "Make the notification stay on screen"). Any other OS, or
-   other users, need the same guarantee: see "Later ideas".
-
-   If clicking feels unclear, the next step is a labelled **Log in now**
-   button (`terminal-notifier -action`, which waits for the click, so the
-   background job would have to start it without waiting).
-4. **Make Yarn Classic support explicit.** Today `install` adds
+2. **Make Yarn Classic support explicit.** Today `install` adds
    `always-auth` only if `yarn --version` succeeds and reports 1.x, and it
    says nothing when the probe fails. On 2026-12-03 Homebrew's yarn 1.22.22
    couldn't run at all: its `#!/usr/bin/env node` found no `node`, because
@@ -92,9 +62,12 @@ Status as of 2026-12-03.
      `status` settings line, with `auto` reporting when the probe fails;
    - or write `always-auth` to `~/.yarnrc` (read by Yarn Classic, not by
      npm) and drop detection entirely. Untested.
-5. **More ecosystems: Go, .NET and Java.** Only after 2 is confirmed
-   (or there's a better plan for keeping logins alive), because these tools
-   mostly read static config files, like npm. Each would follow the same
+3. **Confirm offline on wake.** The last untested piece of v0.2.0: waking
+   the Mac without network should log one `offline:` line and no warning
+   (recipe in TESTING.md, "Login expiry warnings"). No hurry; it shows up
+   in the log the first time it happens.
+4. **More ecosystems: Go, .NET and Java.** These tools mostly read static
+   config files, like npm. Each would follow the same
    pattern: a managed config edit, plus the background refresh where a
    token has to be stored. To research, per ecosystem:
    - **Go:** `GOPROXY` pointing at Chainguard Libraries, and how the Go
@@ -105,13 +78,17 @@ Status as of 2026-12-03.
    - **Java:** Maven `~/.m2/settings.xml` (mirror + server credentials) and
      Gradle (`~/.gradle/gradle.properties` or an init script). Both store the
      credential in a file, so they'd need the background refresh.
-6. **APK packages.** Support Chainguard OS / Wolfi packages from
+5. **APK packages.** Support Chainguard OS / Wolfi packages from
    `apk.cgr.dev`, mainly for building images on the laptop (apko, melange,
    or Dockerfiles that run `apk add`). To research: how those tools
    authenticate to `apk.cgr.dev`, and what chainctl already provides.
 
 ## Later ideas
 
+- A labelled **Log in now** button on the notification, if clicking the
+  notification itself ever feels unclear (`terminal-notifier -action` waits
+  for the click, so the background job would have to start it without
+  waiting). Not needed so far: clicking works.
 - **Persistent notifications, checked.** `status` should warn when
   terminal-notifier is set to Banners, not just when it's blocked, if
   `terminal-notifier -diagnose` (or something else) reports the style. On
@@ -120,7 +97,6 @@ Status as of 2026-12-03.
 - `status` login line: when the login is inside `warn_before`, say so
   ("login expires at …: run `cg-dev-auth login`") instead of relying on the
   `!` marker. The current text reads like a healthy login.
-
 - A testing channel, once anyone else uses cg-dev-auth: pre-release tags
   (e.g. `v0.4.0-rc.1`) published to a separate `cg-dev-auth@beta` cask, so
   `brew install billgrant/tap/cg-dev-auth` only gets tested releases.
