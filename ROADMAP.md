@@ -225,6 +225,10 @@ Status as of 2026-12-07.
   `environment` replaces the file-level one, so each check lists every
   package; network is deny-by-default (`network.egress` per check); the
   checkout has no git tags (GoReleaser snapshots say v0.0.0); `chainctl
-  checks status` can say "no Run" for a minute after a push, so check again
+  checks status` can say "no Run" for a while after a push (the first
+  postsubmit on main took about 8 minutes to appear), so check again
+  before debugging. It also lists the App's "members read" request as a
+  reason: that is an organization permission a personal account can't
+  grant, and Runs work without it.
   before debugging. `chainctl checks migrate --dry` drafts from Actions but
   emits a Linux "macos" check and drops third-party actions.
