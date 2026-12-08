@@ -50,10 +50,42 @@ Status as of 2026-12-07.
 
 1. **Chainguard checks.** Add a `.chainguard/ci` config so `run-ci` and the
    Chainguard checks run alongside GitHub Actions.
-2. **Layered remediated indexes for Python.** Today `python_index` picks
-   *one* index, `python` (the default) or `python-remediated`, so nobody
-   gets remediated packages unless they choose it at `init`, and choosing it
-   drops the regular index. Customers layer them instead (seen 2026-12-07):
+2. **CVE-remediated packages, for every ecosystem (a needed feature).**
+   Chainguard publishes CVE-remediated builds for Python, JavaScript and
+   Java, and Go and .NET are expected soon. As remediation gains traction,
+   customers will expect a laptop setup that prefers remediated packages
+   wherever they exist. cg-dev-auth should offer that for every ecosystem it
+   manages, as one setting (e.g. `remediated: true` in `config.yaml`, shown
+   on the `status` settings line), not per-tool knobs.
+
+   **Today:** only Python has anything. `python_index` picks *one* index:
+   `python` (the default) or `python-remediated`. So nobody gets remediated
+   packages unless they choose it at `init`, and choosing it drops the
+   regular index. npm/Yarn, and later Java, Go and .NET, have no remediated
+   option at all.
+
+   **Workaround until then:** project-level config overrides the
+   user-level settings cg-dev-auth writes (README, Caveats). For example,
+   `[[tool.uv.index]]` entries in `pyproject.toml` (below) layer
+   remediated, then the regular index, then PyPI, while the keyring
+   backend still supplies the credentials.
+
+   **Per ecosystem, the mechanism differs**, so research each one:
+   - **Python:** separate indexes (`python-remediated`, `python`), so the
+     tool has to layer them (details below).
+   - **JavaScript:** as far as we know it's a single repository, so
+     remediated versions may be served from the same
+     `libraries.cgr.dev/javascript/` URL rather than a second registry.
+     Find out how they're selected (version tags, a separate path, a
+     repository setting), and whether there's anything to configure
+     client-side.
+   - **Java:** a remediated repository too. Work this into the Maven and
+     Gradle support (item 5): likely a mirror order in `settings.xml`.
+   - **Go, .NET:** coming. Design the setting so it extends to them without
+     a config change.
+
+   **Python in detail.** Customers layer the indexes like this (seen
+   2026-12-07):
 
    ```toml
    [tool.uv]
@@ -90,11 +122,9 @@ Status as of 2026-12-07.
    - **The PyPI fallback** is client-side, which this project has avoided
      so far (upstream fallback is a server-side Libraries setting; see
      README, Caveats). Decide whether to offer it as an opt-in.
-   - **Config:** e.g. `python_indexes: [python-remediated, python]`
-     replacing `python_index` (still read for old configs), and shown on the
-     `status` settings line. Should remediated become the default?
-   - **Other ecosystems:** check whether JavaScript (or Java, later) has a
-     remediated index too.
+   - **Config:** the shared `remediated` setting replaces `python_index`
+     (still read for old configs: `python-remediated` there means
+     `remediated: true`). Should remediated become the default?
 3. **Make Yarn Classic support explicit.** Today `install` adds
    `always-auth` only if `yarn --version` succeeds and reports 1.x, and it
    says nothing when the probe fails. On 2026-12-03 Homebrew's yarn 1.22.22
