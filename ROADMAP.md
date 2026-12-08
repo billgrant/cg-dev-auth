@@ -230,5 +230,5 @@ Status as of 2026-12-07.
   before debugging. It also lists the App's "members read" request as a
   reason: that is an organization permission a personal account can't
   grant, and Runs work without it.
-  before debugging. `chainctl checks migrate --dry` drafts from Actions but
+  `chainctl checks migrate --dry` drafts from Actions but
   emits a Linux "macos" check and drops third-party actions.
