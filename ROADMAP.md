@@ -12,6 +12,13 @@ Status as of 2026-12-07.
 - `off` / `on` to compare upstream with Chainguard; `uninstall` restores every file.
 - CI: GitHub Actions on Ubuntu and macOS (Node 24 actions), plus a GoReleaser
   check and snapshot build on every push.
+- Chainguard Checks (`.chainguard/ci/go.yaml`, 2026-12-08), alongside
+  Actions: `test` (gofmt, vet, `go test -race` on Go 1.24, go.mod's minimum)
+  and `goreleaser` (check plus snapshot build), on presubmit and
+  postsubmit. Actions keeps the macOS leg and the release (a check holds no
+  GitHub token). Locally: `run-ci`, which runs the steps in the session as
+  it is, not in the declared environment; `chainctl checks run . --follow`
+  runs a pushed commit on the sandbox plane.
 - v0.1.0 released; the cask is published to `billgrant/homebrew-tap`.
   Release: push a `v*` tag (needs the `HOMEBREW_TAP_GITHUB_TOKEN` secret,
   a fine-grained token with contents:write on the tap; it expires, and
@@ -48,9 +55,7 @@ Status as of 2026-12-07.
 
 ## Next
 
-1. **Chainguard checks.** Add a `.chainguard/ci` config so `run-ci` and the
-   Chainguard checks run alongside GitHub Actions.
-2. **CVE-remediated packages, for every ecosystem (a needed feature).**
+1. **CVE-remediated packages, for every ecosystem (a needed feature).**
    Chainguard publishes CVE-remediated builds for Python, JavaScript and
    Java, and Go and .NET are expected soon. As remediation gains traction,
    customers will expect a laptop setup that prefers remediated packages
@@ -80,7 +85,7 @@ Status as of 2026-12-07.
      repository setting), and whether there's anything to configure
      client-side.
    - **Java:** a remediated repository too. Work this into the Maven and
-     Gradle support (item 5): likely a mirror order in `settings.xml`.
+     Gradle support (item 4): likely a mirror order in `settings.xml`.
    - **Go, .NET:** coming. Design the setting so it extends to them without
      a config change.
 
@@ -125,7 +130,7 @@ Status as of 2026-12-07.
    - **Config:** the shared `remediated` setting replaces `python_index`
      (still read for old configs: `python-remediated` there means
      `remediated: true`). Should remediated become the default?
-3. **Make Yarn Classic support explicit.** Today `install` adds
+2. **Make Yarn Classic support explicit.** Today `install` adds
    `always-auth` only if `yarn --version` succeeds and reports 1.x, and it
    says nothing when the probe fails. On 2026-12-03 Homebrew's yarn 1.22.22
    couldn't run at all: its `#!/usr/bin/env node` found no `node`, because
@@ -137,11 +142,11 @@ Status as of 2026-12-07.
      `status` settings line, with `auto` reporting when the probe fails;
    - or write `always-auth` to `~/.yarnrc` (read by Yarn Classic, not by
      npm) and drop detection entirely. Untested.
-4. **Confirm offline on wake.** The last untested piece of v0.2.0: waking
+3. **Confirm offline on wake.** The last untested piece of v0.2.0: waking
    the Mac without network should log one `offline:` line and no warning
    (recipe in TESTING.md, "Login expiry warnings"). No hurry; it shows up
    in the log the first time it happens.
-5. **More ecosystems: Go, .NET and Java.** These tools mostly read static
+4. **More ecosystems: Go, .NET and Java.** These tools mostly read static
    config files, like npm. Each would follow the same
    pattern: a managed config edit, plus the background refresh where a
    token has to be stored. To research, per ecosystem:
@@ -153,7 +158,7 @@ Status as of 2026-12-07.
    - **Java:** Maven `~/.m2/settings.xml` (mirror + server credentials) and
      Gradle (`~/.gradle/gradle.properties` or an init script). Both store the
      credential in a file, so they'd need the background refresh.
-6. **APK packages.** Support Chainguard OS / Wolfi packages from
+5. **APK packages.** Support Chainguard OS / Wolfi packages from
    `apk.cgr.dev`, mainly for building images on the laptop (apko, melange,
    or Dockerfiles that run `apk add`). To research: how those tools
    authenticate to `apk.cgr.dev`, and what chainctl already provides.
@@ -216,3 +221,10 @@ Status as of 2026-12-07.
   blocks free of trailing comments. Never `cat` `~/.npmrc` or
   `~/.yarnrc.yml` to show or check them: they hold a live token (use
   `status`, or `grep always-auth ~/.npmrc`).
+- Chainguard Checks, learned setting them up (2026-12-08): a check's
+  `environment` replaces the file-level one, so each check lists every
+  package; network is deny-by-default (`network.egress` per check); the
+  checkout has no git tags (GoReleaser snapshots say v0.0.0); `chainctl
+  checks status` can say "no Run" for a minute after a push, so check again
+  before debugging. `chainctl checks migrate --dry` drafts from Actions but
+  emits a Linux "macos" check and drops third-party actions.
