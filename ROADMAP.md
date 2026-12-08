@@ -10,13 +10,13 @@ Status as of 2026-12-07.
 - Background refresh (macOS LaunchAgent, every 5 minutes): installed and
   running. Tokens stayed valid when the Mac was left idle.
 - `off` / `on` to compare upstream with Chainguard; `uninstall` restores every file.
-- CI: GitHub Actions on Ubuntu and macOS (Node 24 actions), plus a GoReleaser
-  check and snapshot build on every push.
-- Chainguard Checks (`.chainguard/ci/go.yaml`, 2026-12-08), alongside
-  Actions: `test` (gofmt, vet, `go test -race` on Go 1.24, go.mod's minimum)
-  and `goreleaser` (check plus snapshot build), on presubmit and
-  postsubmit. Actions keeps the macOS leg and the release (a check holds no
-  GitHub token). Locally: `run-ci`, which runs the steps in the session as
+- Chainguard Checks (`.chainguard/ci/go.yaml`, 2026-12-08): `test` (gofmt,
+  vet, `go test -race` on Go 1.24, go.mod's minimum) and `goreleaser`
+  (check plus snapshot build), on presubmit and postsubmit.
+- GitHub Actions only for what Checks can't do (2026-12-08): the macOS
+  tests (`ci.yaml`, Checks run on Linux guests) and the release
+  (`release.yaml`, which needs `GITHUB_TOKEN` and the tap token; a check
+  holds no GitHub token). Locally: `run-ci`, which runs the steps in the session as
   it is, not in the declared environment; `chainctl checks run . --follow`
   runs a pushed commit on the sandbox plane.
 - v0.1.0 released; the cask is published to `billgrant/homebrew-tap`.
@@ -232,3 +232,11 @@ Status as of 2026-12-07.
   grant, and Runs work without it.
   `chainctl checks migrate --dry` drafts from Actions but
   emits a Linux "macos" check and drops third-party actions.
+- GitHub Actions' `test-macos` is advisory. On this free account, macOS
+  arm64 runners are often unavailable: the job is cancelled after 15
+  minutes with "The job was not acquired by Runner of type hosted" and no
+  steps run (twice on 2026-12-08, and before). That's capacity, not a
+  failure: rerun it from the Actions page when convenient (the
+  chainguard-develop App can't rerun Actions jobs). If it ran and failed,
+  it's a real macOS problem. Chainguard Checks (Linux) is the gate, and the
+  Mac itself is the real macOS test (TESTING.md).
