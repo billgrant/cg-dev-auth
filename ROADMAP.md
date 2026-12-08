@@ -50,7 +50,52 @@ Status as of 2026-12-07.
 
 1. **Chainguard checks.** Add a `.chainguard/ci` config so `run-ci` and the
    Chainguard checks run alongside GitHub Actions.
-2. **Make Yarn Classic support explicit.** Today `install` adds
+2. **Layered remediated indexes for Python.** Today `python_index` picks
+   *one* index, `python` (the default) or `python-remediated`, so nobody
+   gets remediated packages unless they choose it at `init`, and choosing it
+   drops the regular index. Customers layer them instead (seen 2026-12-07):
+
+   ```toml
+   [tool.uv]
+   index-strategy = "first-index"
+
+   [[tool.uv.index]]
+   name = "cgr-pr"
+   url = "https://libraries.cgr.dev/python-remediated/simple/"
+   authenticate = "always"
+
+   [[tool.uv.index]]
+   name = "cgr-p"
+   url = "https://libraries.cgr.dev/python/simple/"
+   authenticate = "always"
+
+   [[tool.uv.index]]
+   name = "pypi-fallback"
+   url = "https://pypi.org/simple/"
+   default = true
+   ```
+
+   To work out:
+   - **What's in `python-remediated`:** only packages with backported CVE
+     fixes, or a superset of `python`? That decides whether the regular
+     index has to come second.
+   - **uv:** several managed `[[index]]` entries, in order, with
+     `index-strategy = "first-index"` (uv's default; set it explicitly so a
+     user setting doesn't change the meaning). With first-index, a package
+     found in remediated only gets remediated's versions; check that's the
+     intent when remediated lacks a version a lockfile pins.
+   - **pip** has no index priority: `extra-index-url` merges every index
+     and picks the highest version, so "remediated first" may not hold.
+     Find out what Chainguard recommends for pip.
+   - **The PyPI fallback** is client-side, which this project has avoided
+     so far (upstream fallback is a server-side Libraries setting; see
+     README, Caveats). Decide whether to offer it as an opt-in.
+   - **Config:** e.g. `python_indexes: [python-remediated, python]`
+     replacing `python_index` (still read for old configs), and shown on the
+     `status` settings line. Should remediated become the default?
+   - **Other ecosystems:** check whether JavaScript (or Java, later) has a
+     remediated index too.
+3. **Make Yarn Classic support explicit.** Today `install` adds
    `always-auth` only if `yarn --version` succeeds and reports 1.x, and it
    says nothing when the probe fails. On 2026-12-03 Homebrew's yarn 1.22.22
    couldn't run at all: its `#!/usr/bin/env node` found no `node`, because
@@ -62,11 +107,11 @@ Status as of 2026-12-07.
      `status` settings line, with `auto` reporting when the probe fails;
    - or write `always-auth` to `~/.yarnrc` (read by Yarn Classic, not by
      npm) and drop detection entirely. Untested.
-3. **Confirm offline on wake.** The last untested piece of v0.2.0: waking
+4. **Confirm offline on wake.** The last untested piece of v0.2.0: waking
    the Mac without network should log one `offline:` line and no warning
    (recipe in TESTING.md, "Login expiry warnings"). No hurry; it shows up
    in the log the first time it happens.
-4. **More ecosystems: Go, .NET and Java.** These tools mostly read static
+5. **More ecosystems: Go, .NET and Java.** These tools mostly read static
    config files, like npm. Each would follow the same
    pattern: a managed config edit, plus the background refresh where a
    token has to be stored. To research, per ecosystem:
@@ -78,7 +123,7 @@ Status as of 2026-12-07.
    - **Java:** Maven `~/.m2/settings.xml` (mirror + server credentials) and
      Gradle (`~/.gradle/gradle.properties` or an init script). Both store the
      credential in a file, so they'd need the background refresh.
-5. **APK packages.** Support Chainguard OS / Wolfi packages from
+6. **APK packages.** Support Chainguard OS / Wolfi packages from
    `apk.cgr.dev`, mainly for building images on the laptop (apko, melange,
    or Dockerfiles that run `apk add`). To research: how those tools
    authenticate to `apk.cgr.dev`, and what chainctl already provides.
