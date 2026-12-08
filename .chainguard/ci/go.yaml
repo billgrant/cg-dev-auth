@@ -1,0 +1,68 @@
+# Chainguard Checks for cg-dev-auth. These run alongside GitHub Actions
+# (.github/workflows/ci.yaml), which keeps the macOS leg and the release:
+# Checks run on Linux guests, and a check holds no GitHub token.
+#
+# A check's environment replaces the file's rather than adding to it, so
+# each check lists every package it needs.
+version: 1
+
+checks:
+  test:
+    description: >-
+      gofmt, go vet, and go test -race. zsh and bash are installed so
+      TestShellHooksInRealShells runs the prompt hooks in the real shells
+      instead of skipping them.
+    environment:
+      packages:
+        - go-1.24~1.24 # go.mod's go directive: prove the oldest supported Go still works
+        - bash
+        - zsh
+        - build-base # cgo, for go test -race
+        - git
+      vars:
+        GOTOOLCHAIN: local # never download another toolchain
+        GOFLAGS: -mod=readonly
+    trigger: [presubmit, postsubmit]
+    timeout: 15m
+    network:
+      egress:
+        - proxy.golang.org
+        - sum.golang.org
+        - storage.googleapis.com
+    steps:
+      - name: gofmt
+        shell: bash
+        script: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "not gofmt-ed:"; echo "$unformatted"; exit 1
+          fi
+      - name: vet
+        cmd: [go, vet, ./...]
+      - name: test
+        cmd: [go, test, -race, ./...]
+
+  goreleaser:
+    description: >-
+      goreleaser check, then a snapshot build of every archive with nothing
+      published, so a broken .goreleaser.yaml shows up here rather than on
+      the first tag.
+    environment:
+      packages:
+        - go-1.24~1.24
+        - goreleaser
+        - git
+      vars:
+        GOTOOLCHAIN: local
+    trigger: [presubmit, postsubmit]
+    timeout: 15m
+    network:
+      egress:
+        - proxy.golang.org
+        - sum.golang.org
+        - storage.googleapis.com
+    steps:
+      - name: check
+        cmd: [goreleaser, check]
+      - name: snapshot
+        cmd: [goreleaser, release, --snapshot, --clean, --skip=publish]
