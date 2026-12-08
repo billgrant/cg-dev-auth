@@ -232,3 +232,11 @@ Status as of 2026-12-07.
   grant, and Runs work without it.
   `chainctl checks migrate --dry` drafts from Actions but
   emits a Linux "macos" check and drops third-party actions.
+- GitHub Actions' `test-macos` is advisory. On this free account, macOS
+  arm64 runners are often unavailable: the job is cancelled after 15
+  minutes with "The job was not acquired by Runner of type hosted" and no
+  steps run (twice on 2026-12-08, and before). That's capacity, not a
+  failure: rerun it from the Actions page when convenient (the
+  chainguard-develop App can't rerun Actions jobs). If it ran and failed,
+  it's a real macOS problem. Chainguard Checks (Linux) is the gate, and the
+  Mac itself is the real macOS test (TESTING.md).
