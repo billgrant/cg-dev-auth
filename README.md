@@ -139,7 +139,7 @@ paths (`cgr.dev/ORG/...`) and named repositories use the org name.
 | `refresh` | Write a fresh token into the npm/yarn config now (never opens a browser) |
 | `off [npm\|yarn\|python\|pip\|uv\|docker]...` | Switch tools back to your previous registries, e.g. to compare upstream and Chainguard (all tools when none are named) |
 | `on [...]` | Switch them back to Chainguard |
-| `login` | `chainctl auth login` (opens a browser), then refresh |
+| `login` | Start a new chainctl login (opens a browser), then refresh. If you are still logged in, it logs you out first: `chainctl auth login` alone would only renew the current login, without extending it |
 | `shell-init zsh\|bash` | Print the prompt hook, for adding to your shell's startup file yourself: `eval "$(cg-dev-auth shell-init zsh)"` |
 | `uninstall` | Undo everything. Backups and `~/.config/cg-dev-auth/config.yaml` are kept |
 

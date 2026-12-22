@@ -207,6 +207,10 @@ Status as of 2026-12-07.
   2026-11-26 to 2026-11-30.
 - The token's `auth_time` claim is the last interactive sign-in and stays
   the same across refreshes, which is what the expiry estimate relies on.
+- `chainctl auth login` doesn't open a browser while the login is still valid:
+  it renews the tokens and keeps `auth_time`, so the expiry doesn't move
+  (seen on macOS 2026-12-22). `cg-dev-auth login` detects this and runs
+  `chainctl auth logout` first.
 - chainctl messages seen in real logs: offline is `refresh token exchange
   failed (the token is still valid) ... context deadline exceeded`; expired
   is `no session for libraries.cgr.dev and no terminal to sign in at ... no

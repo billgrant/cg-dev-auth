@@ -232,6 +232,14 @@ With `warn_before: 24h` still set, even a fresh login counts as "expiring
 soon", so the prompt warning stays. Put `warn_before` back to `2h` and run
 `cg-dev-auth refresh`: the warning clears.
 
+### Logging in before the login expires
+
+```sh
+cg-dev-auth status | grep login     # note the expiry
+cg-dev-auth login                   # "only renewed the current login", then the browser opens
+cg-dev-auth status | grep login     # expires about 20 hours from now
+```
+
 ### A real expiry
 
 `chainctl auth logout` ends the login straight away:
