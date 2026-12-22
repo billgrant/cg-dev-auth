@@ -239,25 +239,35 @@ func newStatus() *cobra.Command {
 func newLogin() *cobra.Command {
 	return &cobra.Command{
 		Use:   "login",
-		Short: "Sign in with chainctl (opens a browser) and refresh tokens",
+		Short: "Start a new chainctl login (opens a browser) and refresh tokens",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			c := exec.CommandContext(cmd.Context(), "chainctl", "auth", "login")
-			c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
-			if err := c.Run(); err != nil {
-				var ee *exec.ExitError
-				if errors.As(err, &ee) {
-					return fmt.Errorf("chainctl auth login exited with status %d", ee.ExitCode())
-				}
+			e, err := env(cmd, false)
+			if err != nil {
 				return err
 			}
-			e, err := env(cmd, true)
-			if err != nil {
+			if err := e.SignIn(cmd.Context(), runChainctl); err != nil {
+				return err
+			}
+			if err := e.LoadConfig(); err != nil {
 				return err
 			}
 			return app.Refresh(cmd.Context(), e)
 		},
 	}
+}
+
+// runChainctl runs chainctl with this terminal attached, so it can prompt and
+// open a browser.
+func runChainctl(ctx context.Context, args ...string) error {
+	c := exec.CommandContext(ctx, "chainctl", args...)
+	c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
+	err := c.Run()
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		return fmt.Errorf("chainctl %s exited with status %d", strings.Join(args, " "), ee.ExitCode())
+	}
+	return err
 }
 
 func newShellInit() *cobra.Command {

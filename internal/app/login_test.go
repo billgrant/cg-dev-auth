@@ -304,3 +304,99 @@ func TestShellHookInstallAndUninstall(t *testing.T) {
 		}
 	}
 }
+
+// fakeSession imitates chainctl's login: "auth login" keeps the sign-in time
+// while a session exists, and signs in afresh only without one.
+type fakeSession struct {
+	auth     time.Time // zero: logged out
+	next     time.Time // sign-in time of the next real login
+	loginErr map[int]error
+	logins   int
+	cmds     []string
+}
+
+func (f *fakeSession) Run(context.Context, ...string) ([]byte, error) {
+	if f.auth.IsZero() {
+		return nil, errors.New(msgExpired)
+	}
+	return []byte(jwtAuth(time.Now().Add(time.Hour), f.auth)), nil
+}
+
+func (f *fakeSession) interactive(_ context.Context, args ...string) error {
+	f.cmds = append(f.cmds, args[1])
+	if args[1] == "logout" {
+		f.auth = time.Time{}
+		return nil
+	}
+	f.logins++
+	if err := f.loginErr[f.logins]; err != nil {
+		return err
+	}
+	if f.auth.IsZero() {
+		f.auth = f.next
+	}
+	return nil
+}
+
+func TestSignIn(t *testing.T) {
+	now := time.Now().Truncate(time.Second)
+	old := now.Add(-19 * time.Hour)
+	boom := errors.New("chainctl auth login exited with status 1")
+	for _, tc := range []struct {
+		name     string
+		auth     time.Time
+		next     time.Time
+		loginErr map[int]error
+		cmds     string
+		wantAuth time.Time
+		wantErr  string
+		wantOut  string
+	}{
+		{name: "still valid: logs out to sign in again", auth: old, next: now, cmds: "login logout login", wantAuth: now, wantOut: "only renewed"},
+		{name: "expired: one login", next: now, cmds: "login", wantAuth: now},
+		{name: "first login fails: stays logged in", auth: old, next: now, loginErr: map[int]error{1: boom}, cmds: "login", wantAuth: old, wantErr: "status 1"},
+		{name: "second login cancelled: says logged out", auth: old, next: now, loginErr: map[int]error{2: boom}, cmds: "login logout login", wantErr: "now logged out"},
+		{name: "sign-in time never moves: no loop", auth: old, next: old, cmds: "login logout login", wantAuth: old, wantOut: "did not change"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, out, _ := agentEnv(t, &scriptedRunner{})
+			f := &fakeSession{auth: tc.auth, next: tc.next, loginErr: tc.loginErr}
+			e.Chainctl.Runner = f
+			err := e.SignIn(context.Background(), f.interactive)
+			if (err != nil) != (tc.wantErr != "") || (err != nil && !strings.Contains(err.Error(), tc.wantErr)) {
+				t.Fatalf("err = %v, want %q", err, tc.wantErr)
+			}
+			if got := strings.Join(f.cmds, " "); got != tc.cmds {
+				t.Fatalf("ran %q, want %q", got, tc.cmds)
+			}
+			if !f.auth.Equal(tc.wantAuth) {
+				t.Fatalf("auth_time = %v, want %v", f.auth, tc.wantAuth)
+			}
+			if !strings.Contains(out.String(), tc.wantOut) {
+				t.Fatalf("output = %q, want %q", out, tc.wantOut)
+			}
+		})
+	}
+}
+
+func TestSignInClearsExpiryWarning(t *testing.T) {
+	now := time.Now()
+	e, _, _ := agentEnv(t, &scriptedRunner{})
+	f := &fakeSession{auth: now.Add(-19 * time.Hour), next: now}
+	e.Chainctl.Runner = f
+	if err := Refresh(context.Background(), e); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(prompt(t, e), "login expires at") {
+		t.Fatalf("no warning to clear: %q", prompt(t, e))
+	}
+	if err := e.SignIn(context.Background(), f.interactive); err != nil {
+		t.Fatal(err)
+	}
+	if err := Refresh(context.Background(), e); err != nil {
+		t.Fatal(err)
+	}
+	if p := prompt(t, e); p != "" {
+		t.Fatalf("warning not cleared: %q", p)
+	}
+}

@@ -60,6 +60,46 @@ func (e *Env) assessLogin(token string, err error) Login {
 	return Login{Kind: LoginOK, ExpiresAt: exp}
 }
 
+// SignIn runs `chainctl auth login` and makes sure it starts a new login.
+//
+// While the current login is still valid, `chainctl auth login` only renews
+// its tokens: no browser opens, auth_time stays the same, and the login still
+// ends when it was going to. SignIn detects that and logs out first, so the
+// second attempt has to sign in. It tries the plain login first so that being
+// offline fails before anything is logged out.
+//
+// run runs chainctl with the user's terminal attached.
+func (e *Env) SignIn(ctx context.Context, run func(ctx context.Context, args ...string) error) error {
+	before := e.signedInAt(ctx)
+	if err := run(ctx, "auth", "login"); err != nil {
+		return err
+	}
+	if before.IsZero() || !e.signedInAt(ctx).Equal(before) {
+		return nil
+	}
+	e.printf("· chainctl only renewed the current login; logging out to start a new one\n")
+	if err := run(ctx, "auth", "logout"); err != nil {
+		return err
+	}
+	if err := run(ctx, "auth", "login"); err != nil {
+		return fmt.Errorf("%w; you are now logged out: run `cg-dev-auth login` to try again", err)
+	}
+	if e.signedInAt(ctx).Equal(before) {
+		e.printf("! signed in, but the sign-in time did not change, so the expiry estimate may be too early\n")
+	}
+	return nil
+}
+
+// signedInAt is when the current login began (auth_time), or zero when there
+// is no login or its start is unknown.
+func (e *Env) signedInAt(ctx context.Context) time.Time {
+	tok, err := e.Chainctl.LibrariesToken(ctx)
+	if err != nil {
+		return time.Time{}
+	}
+	return chainctl.ParseClaims(tok).AuthTime
+}
+
 // clock formats t for messages: "15:04" today, "Mon 15:04" otherwise.
 func (e *Env) clock(t time.Time) string {
 	t = t.Local()
