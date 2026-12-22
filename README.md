@@ -158,9 +158,16 @@ For pip and uv, `install` sets up two Chainguard indexes, `python` and
   who built them, so when upstream has a release that Chainguard hasn't built
   yet, an unpinned install gets it. Only server-side settings change that:
   upstream fallback, or a cooldown policy (`chainctl libraries policy`).
+- **Compiled packages on a Mac usually come from upstream.** Each wheel is for
+  one platform, and Chainguard's compiled wheels are for Linux (none for macOS
+  in orjson, numpy, cryptography, pydantic-core, PyYAML or lxml, checked
+  2026-12-22). So `orjson==3.13.0` is upstream's build on a Mac and Chainguard's
+  in a glibc-based Linux container on x86_64 or arm64. Pure-Python packages such
+  as Flask have one wheel for every platform, so they aren't affected.
 - **Only remediated builds have a `+cgr` suffix.** Chainguard's build of 3.1.3
   is also called 3.1.3. For Flask, the installed `flask-3.1.3.dist-info` has an
-  `sboms` folder when it's Chainguard's; `chainctl libraries verify` checks
+  `sboms` folder only when it's Chainguard's, but some upstream wheels (orjson)
+  have one too. `chainctl libraries verify` on the downloaded wheel checks
   properly.
 - **uv and hash-pinned requirements files.** A hash for plain 3.1.2 doesn't
   match 3.1.2+cgr.1, so uv stops with `no hashes were provided`. Regenerate
