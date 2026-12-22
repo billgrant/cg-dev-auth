@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/billgrant/cg-dev-auth/internal/fsutil"
@@ -27,6 +28,7 @@ const (
 	keyringBackendTag = "chainctl_auth"
 
 	prevPipIndex   = "python.pip.index-url"
+	prevPipExtra   = "python.pip.extra-index-url"
 	prevPipKeyring = "python.pip.keyring-provider"
 	// prevKeyringInstaller records which tool (uv or pipx) cg-dev-auth used
 	// to install keyring, so uninstall removes only what it added.
@@ -65,6 +67,29 @@ func indexURLWithUser(url string) string {
 	return strings.Replace(url, "https://", "https://"+keyringUser+"@", 1)
 }
 
+// remediatedURL is the remediated index URL to configure, or "" when
+// remediated builds are off.
+func remediatedURL(e *Env) string {
+	if !e.Config.Remediated {
+		return ""
+	}
+	return indexURLWithUser(e.Config.PythonRemediatedURL())
+}
+
+// otherExtras returns the entries of a pip extra-index-url value that are not
+// the managed remediated index, one per line.
+func otherExtras(e *Env, value string) string {
+	plain := e.Config.PythonRemediatedURL()
+	var out []string
+	for _, u := range strings.Fields(value) {
+		bare := strings.TrimSuffix(strings.Replace(u, "https://"+keyringUser+"@", "https://", 1), "/")
+		if bare != strings.TrimSuffix(plain, "/") {
+			out = append(out, u)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
 func (p *Python) Apply(ctx context.Context, e *Env, _ string, create bool) (bool, error) {
 	if !create {
 		return false, nil // nothing to refresh: the keyring backend fetches tokens itself
@@ -72,11 +97,10 @@ func (p *Python) Apply(ctx context.Context, e *Env, _ string, create bool) (bool
 	if err := p.ensureKeyring(ctx, e); err != nil {
 		return false, err
 	}
-	url := indexURLWithUser(e.Config.PythonIndexURL())
-	if err := p.applyPip(e, url); err != nil {
+	if err := p.applyPip(e); err != nil {
 		return false, err
 	}
-	if err := p.applyUV(e, url); err != nil {
+	if err := p.applyUV(e); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -164,32 +188,69 @@ func (e *Env) has(bin string) bool {
 	return err == nil
 }
 
-func (*Python) applyPip(e *Env, url string) error {
+func (*Python) applyPip(e *Env) error {
 	path := pipConfPath(e)
 	data, _, err := fsutil.ReadFileIfExists(path)
 	if err != nil {
 		return err
 	}
-	out, prevIdx := pipconf.Set(string(data), "index-url", url)
+	out, prevIdx := pipconf.Set(string(data), "index-url", indexURLWithUser(e.Config.PythonIndexURL()))
 	out, prevKr := pipconf.Set(out, "keyring-provider", "subprocess")
+	// pip has no index priority: it takes the newest version from any index,
+	// and a remediated build sorts above the plain version it fixes.
+	extra, hasExtra := pipconf.Get(out, "extra-index-url")
+	var prevExtra *string
+	if u := remediatedURL(e); u != "" {
+		want := strings.TrimSpace(u + "\n" + otherExtras(e, extra))
+		if extra != want {
+			out, prevExtra = pipconf.Set(out, "extra-index-url", want)
+		}
+	} else if hasExtra {
+		out = removePipExtra(e, out)
+	}
 	if out == string(data) {
 		return nil
 	}
 	if err := e.Store.EnsureBackup(path); err != nil {
 		return err
 	}
+	if remediatedURL(e) != "" {
+		e.Store.RememberPrev(prevPipExtra, prevExtra)
+	}
 	e.Store.RememberPrev(prevPipIndex, prevIdx)
 	e.Store.RememberPrev(prevPipKeyring, prevKr)
 	return fsutil.WriteFileAtomic(path, []byte(out), 0o644)
 }
 
-func (*Python) applyUV(e *Env, url string) error {
+// removePipExtra takes the managed remediated index out of extra-index-url,
+// keeping any others.
+func removePipExtra(e *Env, content string) string {
+	v, ok := pipconf.Get(content, "extra-index-url")
+	if !ok || !slices.Contains(strings.Fields(v), indexURLWithUser(e.Config.PythonRemediatedURL())) {
+		return content
+	}
+	rest := otherExtras(e, v)
+	// Unless the user changed the others since, put back exactly what was
+	// there.
+	if prev, ok := e.Store.Prev(prevPipExtra); ok && prev != nil && otherExtras(e, *prev) == rest {
+		return pipconf.Restore(content, "extra-index-url", prev)
+	}
+	if rest == "" {
+		return pipconf.Restore(content, "extra-index-url", nil)
+	}
+	return pipconf.Restore(content, "extra-index-url", &rest)
+}
+
+func (*Python) applyUV(e *Env) error {
 	path := uvTomlPath(e)
 	data, _, err := fsutil.ReadFileIfExists(path)
 	if err != nil {
 		return err
 	}
-	out, err := uvtoml.Apply(string(data), uvtoml.Settings{IndexURL: url})
+	out, err := uvtoml.Apply(string(data), uvtoml.Settings{
+		IndexURL:      indexURLWithUser(e.Config.PythonIndexURL()),
+		RemediatedURL: remediatedURL(e),
+	})
 	if err != nil {
 		return fmt.Errorf("%s: %w", path, err)
 	}
@@ -204,7 +265,11 @@ func (*Python) applyUV(e *Env, url string) error {
 
 func (p *Python) Status(ctx context.Context, e *Env, online bool) []Check {
 	var checks []Check
-	url := indexURLWithUser(e.Config.PythonIndexURL())
+	url, remediated := indexURLWithUser(e.Config.PythonIndexURL()), remediatedURL(e)
+	using := "index " + e.Config.PythonIndexURL()
+	if remediated != "" {
+		using += " + python-remediated"
+	}
 
 	if p.keyringReady(ctx, e) {
 		checks = append(checks, Check{OK, "keyring", "Chainguard backend installed"})
@@ -221,16 +286,24 @@ func (p *Python) Status(ctx context.Context, e *Env, online bool) []Check {
 	default:
 		idx, _ := pipconf.Get(string(data), "index-url")
 		kr, _ := pipconf.Get(string(data), "keyring-provider")
+		extra, _ := pipconf.Get(string(data), "extra-index-url")
+		hasRemediated := remediated != "" && slices.Contains(strings.Fields(extra), remediated)
 		switch {
+		case idx == url && kr == "subprocess" && remediated != "" && !hasRemediated:
+			checks = append(checks, Check{Warn, "pip.conf", "remediated builds not set up (run: cg-dev-auth install)"})
 		case idx == url && kr == "subprocess":
-			checks = append(checks, Check{OK, "pip.conf", "index " + e.Config.PythonIndexURL()})
+			checks = append(checks, Check{OK, "pip.conf", using})
 		case idx == "":
 			checks = append(checks, Check{Fail, "pip.conf", "not configured (run: cg-dev-auth install)"})
 		default:
 			checks = append(checks, Check{Warn, "pip.conf", fmt.Sprintf("index-url=%s keyring-provider=%s (run: cg-dev-auth install)", idx, kr)})
 		}
-		if extra, ok := pipconf.Get(string(data), "extra-index-url"); ok {
-			checks = append(checks, Check{Warn, "", "pip.conf sets extra-index-url (" + oneLine(extra) + "): pip may pick packages from it over Chainguard"})
+		others := strings.Join(strings.Fields(extra), "\n")
+		if hasRemediated {
+			others = otherExtras(e, extra)
+		}
+		if others != "" {
+			checks = append(checks, Check{Warn, "", "pip.conf sets extra-index-url (" + oneLine(others) + "): pip may pick packages from it over Chainguard"})
 		}
 	}
 	legacy := filepath.Join(e.Home, ".pip", "pip.conf")
@@ -254,22 +327,37 @@ func (p *Python) Status(ctx context.Context, e *Env, online bool) []Check {
 		checks = append(checks, Check{Fail, "uv.toml", err.Error()})
 	} else {
 		ix, ok := info.Managed()
+		rem, _ := info.Named(uvtoml.RemediatedName)
 		switch {
 		case !ok:
 			checks = append(checks, Check{Fail, "uv.toml", "not configured (run: cg-dev-auth install)"})
 		case ix.URL != url || info.KeyringProvider != "subprocess":
 			checks = append(checks, Check{Warn, "uv.toml", fmt.Sprintf("index %s keyring-provider=%s (run: cg-dev-auth install)", ix.URL, info.KeyringProvider)})
+		case remediated != "" && (rem.URL != remediated || info.IndexStrategy != uvtoml.BestMatch):
+			checks = append(checks, Check{Warn, "uv.toml", "remediated builds not set up (run: cg-dev-auth install)"})
 		default:
-			checks = append(checks, Check{OK, "uv.toml", "index " + e.Config.PythonIndexURL()})
+			checks = append(checks, Check{OK, "uv.toml", using})
 		}
-		for _, d := range info.CompetingDefaults() {
-			checks = append(checks, Check{Warn, "", "uv.toml marks another index default: " + d})
+		for _, o := range info.Others() {
+			if o.Default {
+				checks = append(checks, Check{Warn, "", "uv.toml marks another index default: " + o.URL})
+			} else {
+				checks = append(checks, Check{Warn, "", "uv.toml has another index, which can change what gets installed: " + o.URL})
+			}
+		}
+		for _, o := range info.Index {
+			if o.Strategy != "" {
+				checks = append(checks, Check{Warn, "", "uv.toml sets index-strategy below an [[index]] line, where uv ignores it (" + o.URL + ")"})
+			}
+		}
+		if s := info.Pip.IndexStrategy; remediated != "" && s != "" && s != uvtoml.BestMatch {
+			checks = append(checks, Check{Warn, "", "uv.toml sets index-strategy = " + s + " under [pip], which overrides it for uv pip"})
 		}
 		if info.IndexURL != "" || len(info.ExtraIndexURL) > 0 {
 			checks = append(checks, Check{Warn, "", "uv.toml sets index-url/extra-index-url, which compete with the Chainguard index"})
 		}
 	}
-	for _, k := range []string{"UV_INDEX_URL", "UV_DEFAULT_INDEX", "UV_INDEX", "UV_EXTRA_INDEX_URL", "UV_KEYRING_PROVIDER"} {
+	for _, k := range []string{"UV_INDEX_URL", "UV_DEFAULT_INDEX", "UV_INDEX", "UV_EXTRA_INDEX_URL", "UV_INDEX_STRATEGY", "UV_KEYRING_PROVIDER"} {
 		if v := os.Getenv(k); v != "" {
 			checks = append(checks, Check{Warn, "", fmt.Sprintf("$%s is set and overrides uv.toml", k)})
 		}
@@ -284,6 +372,13 @@ func (p *Python) Status(ctx context.Context, e *Env, online bool) []Check {
 		} else {
 			basic := base64.StdEncoding.EncodeToString([]byte(keyringUser + ":" + tok))
 			checks = append(checks, probe(ctx, e, "registry", e.Config.PythonIndexURL()+"requests/", "Basic "+basic))
+			if remediated != "" {
+				c := probe(ctx, e, "remediated", e.Config.PythonRemediatedURL(), "Basic "+basic)
+				if c.Level == Fail {
+					c.Detail += "; if your org has no remediated builds, set remediated: false in config.yaml and run cg-dev-auth install"
+				}
+				checks = append(checks, c)
+			}
 		}
 	}
 	return checks

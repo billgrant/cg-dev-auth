@@ -55,81 +55,36 @@ Status as of 2026-12-07.
 
 ## Next
 
-1. **CVE-remediated packages, for every ecosystem (a needed feature).**
-   Chainguard publishes CVE-remediated builds for Python, JavaScript and
-   Java, and Go and .NET are expected soon. As remediation gains traction,
-   customers will expect a laptop setup that prefers remediated packages
-   wherever they exist. cg-dev-auth should offer that for every ecosystem it
-   manages, as one setting (e.g. `remediated: true` in `config.yaml`, shown
-   on the `status` settings line), not per-tool knobs.
+1. **CVE-remediated packages, for every ecosystem.** Python is done: one
+   setting, `remediated` (default true), sets up `python` and
+   `python-remediated` together (README, "Which build you get").
 
-   **Today:** only Python has anything. `python_index` picks *one* index:
-   `python` (the default) or `python-remediated`. So nobody gets remediated
-   packages unless they choose it at `init`, and choosing it drops the
-   regular index. npm/Yarn, and later Java, Go and .NET, have no remediated
-   option at all.
+   The order we want: a remediated build when a pinned version has one, then
+   Chainguard's own build, then upstream. Checked against the registry with uv
+   0.14, pip 26.3 and npm 12 on 2026-12-22:
+   - **`python-remediated` is not a superset of `python`**: 91 packages, only
+     the versions with a fix. So uv's default `first-index` with remediated
+     first is wrong: unpinned `flask` gets the old 3.1.2+cgr.1, and
+     `flask==3.1.3` fails.
+   - **Comparing versions across both indexes is right**
+     (`unsafe-best-match` in uv; what pip always does). `+cgr.N` satisfies an
+     exact pin and sorts above the plain version.
+   - **`python` is listed first and remediated last (uv's `default`)**, so
+     overriding the strategy with `first-index` falls back to `python` alone.
+   - **Chainguard over a newer upstream release** can't be expressed
+     client-side (Django: upstream 6.1.4, Chainguard 6.1.3). It takes no
+     upstream fallback, or a cooldown policy.
+   - **No PyPI index is needed**: `python` already includes upstream packages.
 
-   **Workaround until then:** project-level config overrides the
-   user-level settings cg-dev-auth writes (README, Caveats). For example,
-   `[[tool.uv.index]]` entries in `pyproject.toml` (below) layer
-   remediated, then the regular index, then PyPI, while the keyring
-   backend still supplies the credentials.
-
-   **Per ecosystem, the mechanism differs**, so research each one:
-   - **Python:** separate indexes (`python-remediated`, `python`), so the
-     tool has to layer them (details below).
-   - **JavaScript:** as far as we know it's a single repository, so
-     remediated versions may be served from the same
-     `libraries.cgr.dev/javascript/` URL rather than a second registry.
-     Find out how they're selected (version tags, a separate path, a
-     repository setting), and whether there's anything to configure
-     client-side.
+   Still to do:
+   - **JavaScript:** remediated versions (`-cgr.N`) are prereleases in the same
+     registry, so no pin or range matches them. `chainctl libraries remediate`
+     adopts them per project. Maybe wrap it, or have `status` mention it.
    - **Java:** a remediated repository too. Work this into the Maven and
      Gradle support (item 4): likely a mirror order in `settings.xml`.
-   - **Go, .NET:** coming. Design the setting so it extends to them without
-     a config change.
-
-   **Python in detail.** Customers layer the indexes like this (seen
-   2026-12-07):
-
-   ```toml
-   [tool.uv]
-   index-strategy = "first-index"
-
-   [[tool.uv.index]]
-   name = "cgr-pr"
-   url = "https://libraries.cgr.dev/python-remediated/simple/"
-   authenticate = "always"
-
-   [[tool.uv.index]]
-   name = "cgr-p"
-   url = "https://libraries.cgr.dev/python/simple/"
-   authenticate = "always"
-
-   [[tool.uv.index]]
-   name = "pypi-fallback"
-   url = "https://pypi.org/simple/"
-   default = true
-   ```
-
-   To work out:
-   - **What's in `python-remediated`:** only packages with backported CVE
-     fixes, or a superset of `python`? That decides whether the regular
-     index has to come second.
-   - **uv:** several managed `[[index]]` entries, in order, with
-     `index-strategy = "first-index"` (uv's default; set it explicitly so a
-     user setting doesn't change the meaning). With first-index, a package
-     found in remediated only gets remediated's versions; check that's the
-     intent when remediated lacks a version a lockfile pins.
-   - **pip** has no index priority: `extra-index-url` merges every index
-     and picks the highest version, so "remediated first" may not hold.
-     Find out what Chainguard recommends for pip.
-   - **The PyPI fallback** is client-side, which this project has avoided
-     so far (upstream fallback is a server-side Libraries setting; see
-     README, Caveats). Decide whether to offer it as an opt-in.
-   - **Config:** the shared `remediated` setting replaces `python_index`
-     (still read for old configs: `python-remediated` there means
-     `remediated: true`). Should remediated become the default?
+   - **Go, .NET:** extend the same `remediated` setting.
+   - **Orgs without the remediated tier:** `status` says to set
+     `remediated: false`; not tested with such an org.
 2. **Make Yarn Classic support explicit.** Today `install` adds
    `always-auth` only if `yarn --version` succeeds and reports 1.x, and it
    says nothing when the probe fails. On 2026-12-03 Homebrew's yarn 1.22.22
