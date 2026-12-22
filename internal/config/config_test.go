@@ -22,6 +22,9 @@ func TestLoadOldConfigUsesDefaults(t *testing.T) {
 	if c.LoginLifetime.D() != 20*time.Hour || c.FromFile("login_lifetime") {
 		t.Errorf("login_lifetime = %s, from file %v; want default 20h", c.LoginLifetime.D(), c.FromFile("login_lifetime"))
 	}
+	if !c.Remediated || c.FromFile("remediated") {
+		t.Errorf("remediated = %v, from file %v; want default true", c.Remediated, c.FromFile("remediated"))
+	}
 	if c.WarnBefore.D() != 24*time.Hour || !c.FromFile("warn_before") {
 		t.Errorf("warn_before = %s, from file %v; want 24h from the file", c.WarnBefore.D(), c.FromFile("warn_before"))
 	}

@@ -36,8 +36,11 @@ type Config struct {
 	Org string `yaml:"org"`
 	// Ecosystems to manage.
 	Ecosystems []string `yaml:"ecosystems"`
-	// PythonIndex is "python" or "python-remediated".
-	PythonIndex string `yaml:"python_index"`
+	// Remediated adds Chainguard's CVE-remediated builds (such as
+	// 3.1.2+cgr.1) for Python: a pinned version that has one gets it.
+	// Configs written before v0.4.0 have python_index instead, which chose
+	// one index or the other; it is ignored.
+	Remediated bool `yaml:"remediated"`
 	// LibrariesRepo optionally names a Libraries repository (REPO, under Org)
 	// instead of the org's default repository.
 	LibrariesRepo string `yaml:"libraries_repo,omitempty"`
@@ -64,7 +67,7 @@ func Default(org string) *Config {
 	return &Config{
 		Org:             org,
 		Ecosystems:      []string{EcoNPM, EcoPython, EcoDocker},
-		PythonIndex:     "python",
+		Remediated:      true,
 		RefreshInterval: Duration(5 * time.Minute),
 		LoginLifetime:   Duration(20 * time.Hour),
 		WarnBefore:      Duration(2 * time.Hour),
@@ -80,11 +83,6 @@ func (c *Config) Validate() error {
 		if !slices.Contains(KnownEcosystems, e) {
 			return fmt.Errorf("unknown ecosystem %q (known: %s)", e, strings.Join(KnownEcosystems, ", "))
 		}
-	}
-	switch c.PythonIndex {
-	case "python", "python-remediated":
-	default:
-		return fmt.Errorf("python_index must be python or python-remediated, got %q", c.PythonIndex)
 	}
 	if strings.Contains(c.LibrariesRepo, "/") {
 		return fmt.Errorf("libraries_repo is the repository name only (the org comes from org), got %q", c.LibrariesRepo)
@@ -105,7 +103,13 @@ func (c *Config) Enabled(eco string) bool { return slices.Contains(c.Ecosystems,
 func (c *Config) JavaScriptRegistry() string { return c.librariesURL("javascript") }
 
 // PythonIndexURL returns the Python simple index URL, with a trailing slash.
-func (c *Config) PythonIndexURL() string { return c.librariesURL(c.PythonIndex) + "simple/" }
+func (c *Config) PythonIndexURL() string { return c.librariesURL("python") + "simple/" }
+
+// PythonRemediatedURL returns the simple index URL of the CVE-remediated
+// Python builds, with a trailing slash. It has only packages with a fix.
+func (c *Config) PythonRemediatedURL() string {
+	return c.librariesURL("python-remediated") + "simple/"
+}
 
 func (c *Config) librariesURL(eco string) string {
 	if c.LibrariesRepo != "" {

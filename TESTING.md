@@ -118,6 +118,19 @@ To find Chainguard equivalents of the images a project uses: `chainctl images di
 If the pull fails with `unauthorized`, check `cg-dev-auth status`; the
 `helper` line runs the credential helper directly.
 
+## Which build you get (pip and uv)
+
+```sh
+for s in flask flask==3.1.2 flask==3.1.3; do
+  echo $s | uv pip compile -q --no-deps --no-header --emit-index-annotation -
+  pip3 install --dry-run --no-deps --ignore-installed $s | grep Would
+done
+```
+
+Expect the newest Flask from `python`, then 3.1.2+cgr.1 from
+`python-remediated`, then 3.1.3 from `python`. If the first is 3.1.2+cgr.1,
+something is setting uv's `index-strategy`: check `cg-dev-auth status`.
+
 ## Comparing upstream with Chainguard
 
 `off` puts back the registries you had before cg-dev-auth; `on` switches

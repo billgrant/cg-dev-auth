@@ -69,7 +69,7 @@ func newInit() *cobra.Command {
 	var (
 		org, pythonIndex, repo string
 		ecosystems             []string
-		force                  bool
+		force, remediated      bool
 	)
 	cmd := &cobra.Command{
 		Use:   "init --org ORG",
@@ -87,7 +87,7 @@ func newInit() *cobra.Command {
 			if cmd.Flags().Changed("ecosystems") {
 				c.Ecosystems = ecosystems
 			}
-			c.PythonIndex = pythonIndex
+			c.Remediated = remediated
 			c.LibrariesRepo = repo
 			if err := config.Save(e.ConfigPath(), c); err != nil {
 				return err
@@ -104,7 +104,9 @@ func newInit() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&org, "org", "", "Chainguard organization name, e.g. example.com (required)")
 	cmd.Flags().StringSliceVar(&ecosystems, "ecosystems", nil, "ecosystems to manage: "+strings.Join(config.KnownEcosystems, ","))
-	cmd.Flags().StringVar(&pythonIndex, "python-index", "python", "python or python-remediated")
+	cmd.Flags().BoolVar(&remediated, "remediated", true, "use Chainguard's CVE-remediated Python builds for pinned versions that have one")
+	cmd.Flags().StringVar(&pythonIndex, "python-index", "", "")
+	_ = cmd.Flags().MarkDeprecated("python-index", "it is ignored: both Python indexes are used unless --remediated=false")
 	cmd.Flags().StringVar(&repo, "repo", "", "named Libraries repository in the org (default: the org's default repository)")
 	cmd.Flags().BoolVar(&force, "force", false, "overwrite an existing config")
 	_ = cmd.MarkFlagRequired("org")

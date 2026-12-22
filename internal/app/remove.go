@@ -69,14 +69,16 @@ func (*NPM) Remove(_ context.Context, e *Env) error {
 }
 
 func (*Python) Remove(_ context.Context, e *Env) error {
-	want := indexURLWithUser(e.Config.PythonIndexURL())
+	// Before v0.4.0, index-url could be the remediated index.
+	ours := []string{indexURLWithUser(e.Config.PythonIndexURL()), indexURLWithUser(e.Config.PythonRemediatedURL())}
 	err1 := restoreFile(e, pipConfPath(e), func(b []byte) ([]byte, error) {
 		s := string(b)
 		// Only undo values that are still ours; leave user edits alone.
-		if v, ok := pipconf.Get(s, "index-url"); ok && v == want {
+		if v, ok := pipconf.Get(s, "index-url"); ok && slices.Contains(ours, v) {
 			prev, _ := e.Store.Prev(prevPipIndex)
 			s = pipconf.Restore(s, "index-url", prev)
 		}
+		s = removePipExtra(e, s)
 		if v, ok := pipconf.Get(s, "keyring-provider"); ok && v == "subprocess" {
 			prev, _ := e.Store.Prev(prevPipKeyring)
 			s = pipconf.Restore(s, "keyring-provider", prev)

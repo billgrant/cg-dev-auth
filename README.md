@@ -133,7 +133,7 @@ paths (`cgr.dev/ORG/...`) and named repositories use the org name.
 
 | Command | |
 |---|---|
-| `init --org ORG [--ecosystems npm,python,docker] [--python-index python-remediated] [--repo NAME] [--force]` | Write the config |
+| `init --org ORG [--ecosystems npm,python,docker] [--remediated=false] [--repo NAME] [--force]` | Write the config |
 | `install [--no-agent] [--shell-hook[=zsh\|bash]]` | Configure every enabled tool; on macOS also install the background refresh. `--shell-hook` adds login warnings above your prompt. Safe to re-run |
 | `status` (`doctor`) `[--offline]` | Show what is configured, when the login expires, and whether it all works |
 | `refresh` | Write a fresh token into the npm/yarn config now (never opens a browser) |
@@ -142,6 +142,46 @@ paths (`cgr.dev/ORG/...`) and named repositories use the org name.
 | `login` | Start a new chainctl login (opens a browser), then refresh. If you are still logged in, it logs you out first: `chainctl auth login` alone would only renew the current login, without extending it |
 | `shell-init zsh\|bash` | Print the prompt hook, for adding to your shell's startup file yourself: `eval "$(cg-dev-auth shell-init zsh)"` |
 | `uninstall` | Undo everything. Backups and `~/.config/cg-dev-auth/config.yaml` are kept |
+
+## Which build you get
+
+For pip and uv, `install` sets up two Chainguard indexes, `python` and
+`python-remediated`, and has the tool compare versions across both:
+
+| You ask for | You get |
+|---|---|
+| An exact version with a CVE-remediated build (`flask==3.1.2`) | The remediated build (`3.1.2+cgr.1`) |
+| Any other version | Chainguard's own build of it, or upstream's if Chainguard hasn't built it |
+| No version, or a range | The newest version that fits |
+
+- **The newest version can be upstream's.** pip and uv compare versions, not
+  who built them, so when upstream has a release that Chainguard hasn't built
+  yet, an unpinned install gets it. Only server-side settings change that:
+  upstream fallback, or a cooldown policy (`chainctl libraries policy`).
+- **Only remediated builds have a `+cgr` suffix.** Chainguard's build of 3.1.3
+  is also called 3.1.3. For Flask, the installed `flask-3.1.3.dist-info` has an
+  `sboms` folder when it's Chainguard's; `chainctl libraries verify` checks
+  properly.
+- **uv and hash-pinned requirements files.** A hash for plain 3.1.2 doesn't
+  match 3.1.2+cgr.1, so uv stops with `no hashes were provided`. Regenerate
+  the file, or install it as it is with
+  `UV_INDEX_STRATEGY=first-index uv pip install -r requirements.txt`, which
+  uses only the regular index. pip falls back to the plain version by itself,
+  and an existing `uv.lock` keeps its versions until `uv lock --upgrade`.
+- **To turn remediated builds off,** set `remediated: false` in
+  `~/.config/cg-dev-auth/config.yaml` and run `cg-dev-auth install`.
+
+**npm and Yarn** can't do this through configuration. Remediated versions are
+in the same registry under their own versions (`lodash@4.17.20-cgr.6`), and
+neither `4.17.20` nor `^4.17.20` matches them. Adopt them per project:
+
+```sh
+chainctl libraries remediate            # show what's available
+chainctl libraries remediate --apply    # pin it and update the lockfile
+```
+
+`--apply` needs a project `.npmrc` pointing at Chainguard; see
+`chainctl libraries remediate --help`.
 
 ## When your chainctl login expires
 
@@ -273,19 +313,30 @@ sets:
 # pip.conf (~/.config/pip/pip.conf, or ~/Library/Application Support/pip/pip.conf if that directory exists)
 [global]
 index-url = https://_token@libraries.cgr.dev/python/simple/
+extra-index-url = https://_token@libraries.cgr.dev/python-remediated/simple/
 keyring-provider = subprocess
 ```
 
 ```toml
-# ~/.config/uv/uv.toml (keyring-provider is in a managed block at the top, the index at the end)
+# ~/.config/uv/uv.toml (the first two lines are in a managed block at the top, the indexes at the end)
 keyring-provider = "subprocess"
+index-strategy = "unsafe-best-match"
 
 [[index]]
 name = "chainguard"
 url = "https://_token@libraries.cgr.dev/python/simple/"
+authenticate = "always"
+
+[[index]]
+name = "chainguard-remediated"
+url = "https://_token@libraries.cgr.dev/python-remediated/simple/"
 default = true
 authenticate = "always"
 ```
+
+Your own `[[index]]` entries for these two Chainguard indexes, and your own
+`index-strategy`, are commented out so they don't compete; `off` and `uninstall`
+put them back. Other indexes are left alone, and `status` points them out.
 
 `_token` is the username the backend answers for. The token comes from
 `chainctl` each time pip or uv asks, so nothing needs refreshing.
